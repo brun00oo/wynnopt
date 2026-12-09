@@ -1,0 +1,375 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  /* Light defaults (fallback for browsers without light-dark()) */
+  --g-main: #f6f4ef;
+  --g-alt: #ffffff;
+  --g-elev: #efece4;
+  --g-hover: #e6e2d8;
+
+  --ink: #171614;
+  --ink-secondary: #47443d;
+  --muted: #69645b;
+
+  --line: rgba(23, 22, 20, 0.11);
+  --line-strong: rgba(23, 22, 20, 0.22);
+
+  --action: #b4760f;
+  --action-hover: #9c650b;
+  --action-ink: #ffffff;
+  --action-tint: rgba(180, 118, 15, 0.11);
+
+  --ok: #2f7d4c;
+  --warn: #b36b1e;
+  --danger: #b93c3c;
+
+  --scrollbar-track: #f6f4ef;
+  --scrollbar-thumb: #c9c4b8;
+
+  @media (prefers-color-scheme: dark) {
+    --g-main: #0c0c0b;
+    --g-alt: #131311;
+    --g-elev: #191916;
+    --g-hover: #21201c;
+
+    --ink: #f2f0ea;
+    --ink-secondary: #cbc6bc;
+    --muted: #8f8a80;
+
+    --line: rgba(242, 240, 234, 0.11);
+    --line-strong: rgba(242, 240, 234, 0.22);
+
+    --action: #d99b26;
+    --action-hover: #e5aa38;
+    --action-ink: #11100c;
+    --action-tint: rgba(217, 155, 38, 0.12);
+
+    --ok: #5fa876;
+    --warn: #d4893b;
+    --danger: #cf5b5b;
+
+    --scrollbar-track: #0c0c0b;
+    --scrollbar-thumb: #2b2a25;
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --g-main: light-dark(#f6f4ef, #0c0c0b);
+    --g-alt: light-dark(#ffffff, #131311);
+    --g-elev: light-dark(#efece4, #191916);
+    --g-hover: light-dark(#e6e2d8, #21201c);
+
+    --ink: light-dark(#171614, #f2f0ea);
+    --ink-secondary: light-dark(#47443d, #cbc6bc);
+    --muted: light-dark(#69645b, #8f8a80);
+
+    --line: light-dark(rgba(23, 22, 20, 0.11), rgba(242, 240, 234, 0.11));
+    --line-strong: light-dark(rgba(23, 22, 20, 0.22), rgba(242, 240, 234, 0.22));
+
+    --action: light-dark(#b4760f, #d99b26);
+    --action-hover: light-dark(#9c650b, #e5aa38);
+    --action-ink: light-dark(#ffffff, #11100c);
+    --action-tint: light-dark(rgba(180, 118, 15, 0.11), rgba(217, 155, 38, 0.12));
+
+    --ok: light-dark(#2f7d4c, #5fa876);
+    --warn: light-dark(#b36b1e, #d4893b);
+    --danger: light-dark(#b93c3c, #cf5b5b);
+
+    --scrollbar-track: light-dark(#f6f4ef, #0c0c0b);
+    --scrollbar-thumb: light-dark(#c9c4b8, #2b2a25);
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Sharp radius family: 4 / 6 / 8 */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  accent-color: var(--action);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 2px;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  background-color: var(--g-main);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Skip link (taste-skill system.md) */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 50;
+  padding: 8px 14px;
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: var(--r-sm);
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+/* Unified button system: one primary filled, one quiet secondary */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--action);
+  border-radius: var(--r-sm);
+  background: var(--action);
+  color: var(--action-ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--action-hover);
+  transform: translateY(-1px);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.btn-secondary:hover {
+  background: var(--g-hover);
+  border-color: rgba(242, 240, 234, 0.35);
+  transform: translateY(-1px);
+}
+
+.btn-secondary:active {
+  transform: translateY(0);
+}
+
+/* Native inputs & selects */
+.field-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--g-main);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.field-input:focus {
+  border-color: var(--action);
+}
+
+/* Quiet Wynncraft tier dot indicators (no rainbow borders, zero violet) */
+.tier-dot-normal { background-color: #9a968c; }
+.tier-dot-unique { background-color: #d6b85a; }
+.tier-dot-rare { background-color: #d97a96; }
+.tier-dot-legendary { background-color: #5ea8d6; }
+.tier-dot-fabled { background-color: #d6685e; }
+.tier-dot-mythic { background-color: #d99b26; }
+
+/* Gear tile subtle micro-interaction */
+.gear-tile {
+  background: var(--g-alt);
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.gear-tile:hover {
+  background: var(--g-elev);
+}
+
+/* Responsive semantic table (Modern Web Guidance + sharp ledger style) */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(460px, 70vh);
+  container-type: inline-size;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--g-alt);
+}
+
+.pareto-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.pareto-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--g-elev);
+}
+
+.pareto-table th {
+  padding: 10px 12px;
+  text-align: left;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.pareto-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.pareto-table tbody tr {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.pareto-table tbody tr:hover {
+  background: var(--g-hover);
+}
+
+.pareto-table tbody tr[data-active="true"] {
+  background: var(--action-tint);
+}
+
+@container (width < 620px) {
+  .pareto-table,
+  .pareto-table thead,
+  .pareto-table tbody,
+  .pareto-table tr,
+  .pareto-table th,
+  .pareto-table td {
+    display: block;
+  }
+
+  .pareto-table thead {
+    display: none;
+  }
+
+  .pareto-table tr {
+    margin-block-end: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--g-elev);
+  }
+
+  .pareto-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .pareto-table td::before {
+    content: attr(data-label);
+    font-weight: 500;
+    color: var(--muted);
+  }
+}
+
+/* Native progress bar styling */
+progress.wynn-progress {
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border: none;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+progress.wynn-progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress.wynn-progress::-webkit-progress-value {
+  background: var(--action);
+  transition: width 150ms ease;
+}
+
+progress.wynn-progress::-moz-progress-bar {
+  background: var(--action);
+}
