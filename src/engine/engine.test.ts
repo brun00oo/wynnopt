@@ -169,7 +169,8 @@ describe('Wynncraft mathematical engine', () => {
         const verify = validateAbilityTree(
           nodes!,
           new Set(sol!.selectedNodeIds),
-          getAbilityPointBudget(level)
+          getAbilityPointBudget(level),
+          level
         );
         expect(verify.valid).toBe(true);
 
@@ -185,7 +186,8 @@ describe('Wynncraft mathematical engine', () => {
           const prefixValid = validateAbilityTree(
             nodes!,
             prefixSet,
-            getAbilityPointBudget(step.unlockLevel)
+            getAbilityPointBudget(step.unlockLevel),
+            step.unlockLevel
           );
           expect(prefixValid.valid).toBe(true);
         }

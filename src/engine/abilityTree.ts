@@ -147,8 +147,46 @@ export function analyzeNodeContribution(node: AbilityNode): NodeContribution {
   }
   if (num('clone') > 0) c.ehpFactor += 0.1;
 
+  // Parse explicit numeric stats from official Wynncraft API v3 descriptions
+  const rawDesc = node.desc || '';
+  const desc = rawDesc.toLowerCase();
+
+  // Mana Cost reduction (e.g. "Mana Cost: -10" -> -2 mana in 1..20 scale)
+  const manaCostMatch = rawDesc.match(/Mana Cost:\s*([+-]\d+)/i);
+  if (manaCostMatch) {
+    c.spellCostDelta += Number(manaCostMatch[1]) / 5;
+  }
+
+  // Total Damage or +X% Damage
+  const totalDmgMatch = rawDesc.match(/Total Damage:\s*\+?(\d+)%/i);
+  if (totalDmgMatch && c.spellMult === 0) {
+    const pct = Number(totalDmgMatch[1]);
+    c.spellMult += Math.min(0.9, pct / 450);
+  }
+  const bonusDmgMatch = rawDesc.match(/\+(\d+)%\s*(?:Damage|Spell Damage|Total Damage)/i);
+  if (bonusDmgMatch) {
+    c.spellMult += Math.min(0.6, Number(bonusDmgMatch[1]) / 120);
+  }
+
+  // Elemental damage bonuses (e.g. "Water Damage: +15%")
+  for (const el of ELEM_INDEX) {
+    const elRegex = new RegExp(`${el}\\s+damage:\\s*\\+?(\\d+)%`, 'i');
+    const m = rawDesc.match(elRegex);
+    if (m) {
+      const pct = Number(m[1]);
+      c.elemWeights[el] += pct / 100;
+      c.spellMult += pct / 180;
+      c.meleeMult += pct / 220;
+    }
+  }
+
+  // Walk Speed bonus (e.g. "+80% Walk Speed")
+  const wsMatch = rawDesc.match(/\+(\d+)%\s*Walk Speed/i);
+  if (wsMatch) {
+    c.walkSpeed += Math.min(40, Number(wsMatch[1]) * 0.4);
+  }
+
   // Lightweight keyword heuristics for mechanical nodes without explicit numeric effects
-  const desc = (node.desc || '').toLowerCase();
   if (c.spellMult === 0 && c.meleeMult === 0) {
     if (desc.includes('damage') || desc.includes('explosion') || desc.includes('meteor') || desc.includes('aura') || desc.includes('storm') || desc.includes('uppercut')) {
       c.spellMult += node.cost >= 2 ? 0.38 : 0.18;
@@ -167,9 +205,10 @@ export function analyzeNodeContribution(node: AbilityNode): NodeContribution {
     c.walkSpeed += 8;
   }
 
-  // Deep keystone nodes (cost 2 or high archetypeReq) carry strong mechanical synergy
+  // Deep keystone nodes (cost 2 or high archetypeReq or minLevel) carry strong mechanical synergy
   if (node.cost >= 2) c.utilityScore += 0.45;
   if ((node.archetypeReq ?? 0) >= 6) c.utilityScore += 0.3;
+  if ((node.minLevel ?? 0) >= 70) c.utilityScore += 0.35;
 
   return c;
 }
@@ -215,7 +254,8 @@ export function scoreNodeForConfig(
 export function validateAbilityTree(
   nodes: AbilityNode[],
   selectedIds: Set<number>,
-  apBudget: number
+  apBudget: number,
+  maxLevel = 120
 ): { valid: boolean; apUsed: number } {
   const byId = new Map<number, AbilityNode>(nodes.map((n) => [n.id, n]));
   if (selectedIds.size === 0) return { valid: true, apUsed: 0 };
@@ -226,6 +266,7 @@ export function validateAbilityTree(
   for (const id of selectedIds) {
     const n = byId.get(id);
     if (!n) return { valid: false, apUsed: 999 };
+    if (n.minLevel && n.minLevel > maxLevel) return { valid: false, apUsed: 999 };
     apUsed += n.cost;
     if (n.archetype) archCounts[n.archetype] = (archCounts[n.archetype] || 0) + 1;
   }
@@ -266,9 +307,11 @@ export function validateAbilityTree(
     for (const blk of n.blockers) {
       if (selectedIds.has(blk)) return { valid: false, apUsed };
     }
-    if (n.archetype && n.archetypeReq && n.archetypeReq > 0) {
-      const count = archCounts[n.archetype] || 0;
-      if (count - 1 < n.archetypeReq) return { valid: false, apUsed };
+    const reqArch = n.archetypeReqName || n.archetype;
+    if (reqArch && n.archetypeReq && n.archetypeReq > 0) {
+      const count = archCounts[reqArch] || 0;
+      const selfBonus = n.archetype === reqArch ? 1 : 0;
+      if (count - selfBonus < n.archetypeReq) return { valid: false, apUsed };
     }
   }
 
@@ -437,7 +480,8 @@ function buildGreedySteinerTree(
   nodes: AbilityNode[],
   byId: Map<number, AbilityNode>,
   nodeScores: Map<number, number>,
-  apBudget: number
+  apBudget: number,
+  maxLevel: number
 ): Set<number> {
   const selected = new Set<number>();
   const root = nodes.find((n) => n.parents.length === 0);
@@ -456,9 +500,10 @@ function buildGreedySteinerTree(
       for (const b of n.blockers) blocked.add(b);
       if (n.archetype) archCounts[n.archetype] = (archCounts[n.archetype] || 0) + 1;
     }
-    // Also mark any node that blocks an already selected node
+    // Also mark any node that blocks an already selected node or exceeds combat level
     for (const n of nodes) {
       if (n.blockers.some((b) => selected.has(b))) blocked.add(n.id);
+      if (n.minLevel && n.minLevel > maxLevel) blocked.add(n.id);
     }
 
     let bestChain: number[] | null = null;
@@ -471,7 +516,7 @@ function buildGreedySteinerTree(
       const chain = findShortestUnlockPath(cand.id, byId, selected, blocked, remaining);
       if (!chain || chain.length === 0) continue;
 
-      // Verify chain can be unlocked sequentially respecting parents, dependencies, and archetypeReq
+      // Verify chain can be unlocked sequentially respecting parents, dependencies, minLevel, and archetypeReq
       const simUnlocked = new Set<number>(selected);
       const simArchCounts = { ...archCounts };
       const simPending = new Set<number>(chain);
@@ -481,14 +526,16 @@ function buildGreedySteinerTree(
         let progressed = false;
         for (const nid of Array.from(simPending)) {
           const n = byId.get(nid)!;
+          const lvlOk = !n.minLevel || n.minLevel <= maxLevel;
           const pOk = n.parents.length === 0 || n.parents.some((p) => simUnlocked.has(p));
           const dOk = n.dependencies.every((d) => simUnlocked.has(d));
+          const reqArch = n.archetypeReqName || n.archetype;
           const aOk =
-            !n.archetype ||
+            !reqArch ||
             !n.archetypeReq ||
             n.archetypeReq <= 0 ||
-            (simArchCounts[n.archetype] || 0) >= n.archetypeReq;
-          if (pOk && dOk && aOk) {
+            (simArchCounts[reqArch] || 0) >= n.archetypeReq;
+          if (lvlOk && pOk && dOk && aOk) {
             simUnlocked.add(nid);
             if (n.archetype) simArchCounts[n.archetype] = (simArchCounts[n.archetype] || 0) + 1;
             simPending.delete(nid);
@@ -573,16 +620,24 @@ function buildLevelByLevelOrder(
       const depsOk = n.dependencies.every((d) => unlocked.has(d));
       if (!depsOk) continue;
 
-      if (n.archetype && n.archetypeReq && n.archetypeReq > 0) {
-        if ((archCounts[n.archetype] || 0) < n.archetypeReq) continue;
+      const reqArch = n.archetypeReqName || n.archetype;
+      if (reqArch && n.archetypeReq && n.archetypeReq > 0) {
+        if ((archCounts[reqArch] || 0) < n.archetypeReq) continue;
       }
       ready.push(n);
     }
 
     if (ready.length === 0) break;
 
-    // Prioritize by immediate score/AP + lookahead bonus for unlocking children in the target tree
+    // Prioritize by earliest minLevel requirement first, then highest score/AP + lookahead bonus
     ready.sort((a, b) => {
+      const aMin = a.minLevel ?? 1;
+      const bMin = b.minLevel ?? 1;
+      const curApLevel = getMinLevelForAp(apSpent + 1);
+      const aLocked = aMin > curApLevel ? 1 : 0;
+      const bLocked = bMin > curApLevel ? 1 : 0;
+      if (aLocked !== bLocked) return aLocked - bLocked;
+
       const aChildBonus = (childrenInSelected.get(a.id)?.length ?? 0) * 0.15;
       const bChildBonus = (childrenInSelected.get(b.id)?.length ?? 0) * 0.15;
       const aVal = ((nodeScores.get(a.id) ?? 0) + aChildBonus) / Math.max(1, a.cost);
@@ -592,8 +647,9 @@ function buildLevelByLevelOrder(
 
     const chosen = ready[0];
     const prevApSpent = apSpent;
+    const prevLevel = steps.length > 0 ? steps[steps.length - 1].unlockLevel : 1;
     apSpent += chosen.cost;
-    const unlockLevel = getMinLevelForAp(apSpent);
+    const unlockLevel = Math.max(prevLevel, getMinLevelForAp(apSpent), chosen.minLevel ?? 1);
     const apBudgetAtLevel = getAbilityPointBudget(unlockLevel);
 
     unlocked.add(chosen.id);
@@ -652,8 +708,8 @@ export function optimizeAbilityTree(
     for (const n of nodes) {
       nodeScores.set(n.id, scoreNodeForConfig(n, contribs.get(n.id)!, config, focus));
     }
-    const candidate = buildGreedySteinerTree(nodes, byId, nodeScores, apBudget);
-    const check = validateAbilityTree(nodes, candidate, apBudget);
+    const candidate = buildGreedySteinerTree(nodes, byId, nodeScores, apBudget, config.level);
+    const check = validateAbilityTree(nodes, candidate, apBudget, config.level);
     if (!check.valid) continue;
 
     // Score candidate using neutral (non-biased) node values so archetypes compete fairly
@@ -668,7 +724,7 @@ export function optimizeAbilityTree(
     }
   }
 
-  const check = validateAbilityTree(nodes, bestSet, apBudget);
+  const check = validateAbilityTree(nodes, bestSet, apBudget, config.level);
   const archetypeCounts: Record<string, number> = {};
   for (const id of bestSet) {
     const a = byId.get(id)?.archetype;

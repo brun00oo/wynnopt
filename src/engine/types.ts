@@ -104,6 +104,8 @@ export interface AbilityNode {
   blockers: number[];
   archetype?: string;
   archetypeReq?: number;
+  archetypeReqName?: string;
+  minLevel?: number;
   baseAbil?: number;
   effects: AbilityNodeEffect[];
   properties: Record<string, unknown>;

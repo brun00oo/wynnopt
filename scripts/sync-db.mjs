@@ -111,18 +111,149 @@ function stripHtml(str) {
     .replace(/<br\s*\/?>/gi, ' · ')
     .replace(/<\/br>/gi, ' · ')
     .replace(/<[^>]+>/g, '')
+    .replace(/&emsp;|&ensp;|&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/[\uE000-\uF8FF]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/( · )+/g, ' · ')
+    .replace(/^ · | · $/g, '')
     .trim();
 }
 
-const CLASS_KEY_MAP = {
-  Mage: 'mage',
-  Archer: 'archer',
-  Warrior: 'warrior',
-  Assassin: 'assassin',
-  Shaman: 'shaman',
-};
+const WYNN_CLASSES = ['mage', 'archer', 'warrior', 'assassin', 'shaman'];
+
+async function fetchOfficialAbilityTrees() {
+  const atrees = {};
+  for (const cls of WYNN_CLASSES) {
+    const res = await fetch(`https://api.wynncraft.com/v3/ability/tree/${cls}`);
+    if (!res.ok) {
+      console.warn(`Warning: Failed to fetch API v3 ability tree for ${cls} (${res.status})`);
+      continue;
+    }
+    const data = await res.json();
+
+    // Map internal archetype keys (e.g. "blitz") -> display name (e.g. "Riftwalker")
+    const archKeyToName = {};
+    for (const [k, v] of Object.entries(data.archetypes || {})) {
+      archKeyToName[k] = stripHtml(v.name);
+    }
+    const archNames = Object.values(archKeyToName).filter(Boolean);
+
+    // Flatten all pages into a keyed map first
+    const rawByKey = new Map();
+    const orderedKeys = [];
+    const pageKeys = Object.keys(data.pages || {}).sort((a, b) => Number(a) - Number(b));
+    for (const pKey of pageKeys) {
+      const pageNum = Number(pKey);
+      const pageObj = data.pages[pKey] || {};
+      for (const [abKey, ab] of Object.entries(pageObj)) {
+        if (rawByKey.has(abKey)) continue;
+        rawByKey.set(abKey, { abKey, pageNum, ab });
+        orderedKeys.push(abKey);
+      }
+    }
+
+    // Assign stable numeric IDs (0 = root at page 1, lowest y)
+    orderedKeys.sort((a, b) => {
+      const na = rawByKey.get(a);
+      const nb = rawByKey.get(b);
+      const ra = (na.pageNum - 1) * 6 + ((na.ab.coordinates?.y ?? 1) - 1);
+      const rb = (nb.pageNum - 1) * 6 + ((nb.ab.coordinates?.y ?? 1) - 1);
+      return ra - rb || (na.ab.coordinates?.x ?? 5) - (nb.ab.coordinates?.x ?? 5);
+    });
+
+    const keyToId = new Map(orderedKeys.map((k, idx) => [k, idx]));
+
+    // Build parent lists by inverting `links`
+    const parentsById = new Map(orderedKeys.map((_, idx) => [idx, new Set()]));
+    for (const abKey of orderedKeys) {
+      const parentId = keyToId.get(abKey);
+      const { ab } = rawByKey.get(abKey);
+      for (const targetKey of ab.links || []) {
+        if (!targetKey || !keyToId.has(targetKey)) continue;
+        const childId = keyToId.get(targetKey);
+        if (childId !== parentId) {
+          parentsById.get(childId).add(parentId);
+        }
+      }
+    }
+
+    // Ensure only node 0 is a root; if any node has both a link and parent, keep directed DAG order (parent.row <= child.row if cycle)
+    const nodes = orderedKeys.map((abKey) => {
+      const id = keyToId.get(abKey);
+      const { pageNum, ab } = rawByKey.get(abKey);
+      const col = Math.max(0, Math.min(8, (ab.coordinates?.x ?? 5) - 1));
+      const row = (pageNum - 1) * 6 + Math.max(0, (ab.coordinates?.y ?? 1) - 1);
+
+      const descLines = (ab.description || []).map(stripHtml).filter(Boolean);
+      const desc = descLines.join(' · ');
+
+      // Detect archetype from description ("<Name> Archetype")
+      let archetype;
+      for (const aName of archNames) {
+        if (descLines.some((l) => l.toLowerCase() === `${aName.toLowerCase()} archetype`)) {
+          archetype = aName;
+          break;
+        }
+      }
+
+      const reqs = ab.requirements || {};
+      const cost = typeof reqs.ABILITY_POINTS === 'number' ? reqs.ABILITY_POINTS : 1;
+      const minLevel = typeof reqs.COMBAT_LEVEL === 'number' ? reqs.COMBAT_LEVEL : undefined;
+      const archetypeReq = reqs.ARCHETYPE?.amount ?? undefined;
+      const archetypeReqName = reqs.ARCHETYPE?.name
+        ? archKeyToName[reqs.ARCHETYPE.name] || reqs.ARCHETYPE.name
+        : undefined;
+
+      const dependencies = (reqs.NODE || [])
+        .map((k) => keyToId.get(k))
+        .filter((nid) => nid !== undefined && nid !== id);
+
+      const blockers = (ab.locks || [])
+        .map((k) => keyToId.get(k))
+        .filter((nid) => nid !== undefined && nid !== id);
+
+      const parents = Array.from(parentsById.get(id) || []);
+
+      return {
+        id,
+        name: stripHtml(ab.name) || abKey,
+        desc,
+        cost,
+        row,
+        col,
+        parents,
+        dependencies,
+        blockers,
+        ...(archetype ? { archetype } : {}),
+        ...(archetypeReq ? { archetypeReq } : {}),
+        ...(archetypeReqName ? { archetypeReqName } : {}),
+        ...(minLevel ? { minLevel } : {}),
+        effects: [],
+        properties: {},
+      };
+    });
+
+    // Break any accidental mutual parent cycles by keeping edges from earlier/higher rows
+    const rowById = new Map(nodes.map((n) => [n.id, n.row]));
+    for (const n of nodes) {
+      if (n.id === 0) {
+        n.parents = [];
+        continue;
+      }
+      const acyclicParents = n.parents.filter((pid) => {
+        const pRow = rowById.get(pid) ?? 0;
+        return pRow < n.row || (pRow === n.row && pid < n.id);
+      });
+      if (acyclicParents.length > 0) n.parents = acyclicParents;
+    }
+
+    atrees[cls] = nodes;
+  }
+  return atrees;
+}
 
 async function fetchWynnbuilderData() {
   try {
@@ -138,9 +269,9 @@ async function fetchWynnbuilderData() {
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
       if (versions.length > 0) version = versions[versions.length - 1];
     }
-    const [itemsRes, atreeRes] = await Promise.all([
+    const [itemsRes, atrees] = await Promise.all([
       fetch(`${WYNNBUILDER_RAW_BASE}/${version}/items.json`),
-      fetch(`${WYNNBUILDER_RAW_BASE}/${version}/atree.json`),
+      fetchOfficialAbilityTrees(),
     ]);
     if (!itemsRes.ok) throw new Error(`items.json HTTP ${itemsRes.status}`);
     const data = await itemsRes.json();
@@ -167,34 +298,9 @@ async function fetchWynnbuilderData() {
       };
     }
 
-    const atrees = {};
-    if (atreeRes.ok) {
-      const rawAtree = await atreeRes.json();
-      for (const [clsTitle, rawNodes] of Object.entries(rawAtree)) {
-        const clsKey = CLASS_KEY_MAP[clsTitle];
-        if (!clsKey || !Array.isArray(rawNodes)) continue;
-        atrees[clsKey] = rawNodes.map((n) => ({
-          id: n.id,
-          name: n.display_name || `Node ${n.id}`,
-          desc: stripHtml(n.desc),
-          cost: n.cost ?? 1,
-          row: n.display?.row ?? 0,
-          col: n.display?.col ?? 4,
-          parents: Array.isArray(n.parents) ? n.parents : [],
-          dependencies: Array.isArray(n.dependencies) ? n.dependencies : [],
-          blockers: Array.isArray(n.blockers) ? n.blockers : [],
-          ...(n.archetype ? { archetype: n.archetype } : {}),
-          ...(n.archetype_req ? { archetypeReq: n.archetype_req } : {}),
-          ...(n.base_abil !== undefined ? { baseAbil: n.base_abil } : {}),
-          effects: Array.isArray(n.effects) ? n.effects : [],
-          properties: n.properties && typeof n.properties === 'object' ? n.properties : {},
-        }));
-      }
-    }
-
     return { version, sets: setsOut, atrees };
   } catch (err) {
-    console.warn('Warning: Failed to fetch Wynnbuilder data:', err.message);
+    console.warn('Warning: Failed to fetch Wynnbuilder/Ability data:', err.message);
     return { version: 'none', sets: {}, atrees: {} };
   }
 }

@@ -476,12 +476,17 @@ function NodeInspector({
             </span>
           </div>
 
-          {(node.archetype || node.archetypeReq) && (
+          {(node.archetype || node.archetypeReq || node.minLevel) && (
             <div className="flex flex-wrap gap-2 text-[13px] text-[var(--ink-secondary)]">
               {node.archetype && <span>Arquétipo: {node.archetype}</span>}
               {node.archetypeReq ? (
                 <span className="font-mono-num text-[var(--muted)]">
-                  (Req. {node.archetypeReq})
+                  (Req. {node.archetypeReqName || node.archetype}: {node.archetypeReq})
+                </span>
+              ) : null}
+              {node.minLevel ? (
+                <span className="font-mono-num text-[var(--muted)]">
+                  · Lv. mín. {node.minLevel}
                 </span>
               ) : null}
             </div>
