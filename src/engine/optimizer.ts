@@ -1,3 +1,4 @@
+import { optimizeAbilityTree } from './abilityTree';
 import {
   ATTACK_SPEED_MULT,
   CLASS_INFO,
@@ -356,7 +357,13 @@ export function runOptimization(
   const startTime = performance.now();
   let evaluationsCount = 0;
 
-  onProgress?.({ phase: 'Filtrando itens elegíveis e podando candidatos (Pareto)...', percent: 5, evaluations: 0 });
+  onProgress?.({ phase: 'Otimizando Ability Tree e podando itens (Pareto)...', percent: 5, evaluations: 0 });
+
+  const abilityTree =
+    config.optimizeAbilityTree !== false
+      ? optimizeAbilityTree(db.atrees?.[config.wynnClass], config)
+      : null;
+  const treeMods = abilityTree?.modifiers;
 
   const eligibleBySlot = filterEligibleItems(db, config);
   const eligibleCounts = {} as Record<RawItemSlot, number>;
@@ -383,6 +390,7 @@ export function runOptimization(
         bestBuild: null,
         paretoFront: [],
         topBuilds: [],
+        abilityTree,
         stats: {
           totalItemsInDb: db.items.length,
           eligibleItemsBySlot: eligibleCounts,
@@ -410,7 +418,7 @@ export function runOptimization(
     const hit = cache.get(key);
     if (hit) return hit;
     evaluationsCount++;
-    const res = evaluateBuild(slots, config, db.sets, fast);
+    const res = evaluateBuild(slots, config, db.sets, fast, treeMods);
     cache.set(key, res);
     return res;
   };
@@ -583,7 +591,7 @@ export function runOptimization(
       if (!improved) break;
     }
     // Re-evaluate final polished build with full powder/SP precision
-    const fullEval = evaluateBuild(best.slots, config, db.sets, false);
+    const fullEval = evaluateBuild(best.slots, config, db.sets, false, treeMods);
     evaluationsCount++;
     polished.push(fullEval);
     allSeen.push(fullEval);
@@ -605,13 +613,13 @@ export function runOptimization(
   const allUnique = Array.from(uniqueFinal.values()).sort((a, b) => b.score - a.score);
 
   const paretoFront = extractParetoFront(allUnique, config).map((b) =>
-    evaluateBuild(b.slots, config, db.sets, false)
+    evaluateBuild(b.slots, config, db.sets, false, treeMods)
   );
   paretoFront.sort((a, b) => b.score - a.score);
 
   const topBuilds = allUnique
     .slice(0, 12)
-    .map((b) => evaluateBuild(b.slots, config, db.sets, false))
+    .map((b) => evaluateBuild(b.slots, config, db.sets, false, treeMods))
     .sort((a, b) => b.score - a.score);
 
   const bestBuild = topBuilds[0] || null;
@@ -622,6 +630,7 @@ export function runOptimization(
     bestBuild,
     paretoFront,
     topBuilds,
+    abilityTree,
     stats: {
       totalItemsInDb: db.items.length,
       eligibleItemsBySlot: eligibleCounts,

@@ -105,7 +105,26 @@ function parseIds(rawIds) {
   return out;
 }
 
-async function fetchSets() {
+function stripHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/<br\s*\/?>/gi, ' · ')
+    .replace(/<\/br>/gi, ' · ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/( · )+/g, ' · ')
+    .trim();
+}
+
+const CLASS_KEY_MAP = {
+  Mage: 'mage',
+  Archer: 'archer',
+  Warrior: 'warrior',
+  Assassin: 'assassin',
+  Shaman: 'shaman',
+};
+
+async function fetchWynnbuilderData() {
   try {
     const idxRes = await fetch(WYNNBUILDER_DATA_INDEX, {
       headers: { 'User-Agent': 'wynn-math-optimizer-sync' },
@@ -119,8 +138,11 @@ async function fetchSets() {
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
       if (versions.length > 0) version = versions[versions.length - 1];
     }
-    const itemsRes = await fetch(`${WYNNBUILDER_RAW_BASE}/${version}/items.json`);
-    if (!itemsRes.ok) throw new Error(`HTTP ${itemsRes.status}`);
+    const [itemsRes, atreeRes] = await Promise.all([
+      fetch(`${WYNNBUILDER_RAW_BASE}/${version}/items.json`),
+      fetch(`${WYNNBUILDER_RAW_BASE}/${version}/atree.json`),
+    ]);
+    if (!itemsRes.ok) throw new Error(`items.json HTTP ${itemsRes.status}`);
     const data = await itemsRes.json();
     const setsOut = {};
     for (const [setName, setDef] of Object.entries(data.sets || {})) {
@@ -144,10 +166,36 @@ async function fetchSets() {
         bonuses,
       };
     }
-    return { version, sets: setsOut };
+
+    const atrees = {};
+    if (atreeRes.ok) {
+      const rawAtree = await atreeRes.json();
+      for (const [clsTitle, rawNodes] of Object.entries(rawAtree)) {
+        const clsKey = CLASS_KEY_MAP[clsTitle];
+        if (!clsKey || !Array.isArray(rawNodes)) continue;
+        atrees[clsKey] = rawNodes.map((n) => ({
+          id: n.id,
+          name: n.display_name || `Node ${n.id}`,
+          desc: stripHtml(n.desc),
+          cost: n.cost ?? 1,
+          row: n.display?.row ?? 0,
+          col: n.display?.col ?? 4,
+          parents: Array.isArray(n.parents) ? n.parents : [],
+          dependencies: Array.isArray(n.dependencies) ? n.dependencies : [],
+          blockers: Array.isArray(n.blockers) ? n.blockers : [],
+          ...(n.archetype ? { archetype: n.archetype } : {}),
+          ...(n.archetype_req ? { archetypeReq: n.archetype_req } : {}),
+          ...(n.base_abil !== undefined ? { baseAbil: n.base_abil } : {}),
+          effects: Array.isArray(n.effects) ? n.effects : [],
+          properties: n.properties && typeof n.properties === 'object' ? n.properties : {},
+        }));
+      }
+    }
+
+    return { version, sets: setsOut, atrees };
   } catch (err) {
-    console.warn('Warning: Failed to fetch Wynnbuilder sets:', err.message);
-    return { version: 'none', sets: {} };
+    console.warn('Warning: Failed to fetch Wynnbuilder data:', err.message);
+    return { version: 'none', sets: {}, atrees: {} };
   }
 }
 
@@ -157,8 +205,8 @@ async function main() {
   if (!res.ok) throw new Error(`Wynncraft API returned ${res.status}`);
   const rawDb = await res.json();
 
-  console.log('Fetching Wynnbuilder set bonuses...');
-  const { version: setsVersion, sets } = await fetchSets();
+  console.log('Fetching Wynnbuilder set bonuses and ability trees...');
+  const { version: setsVersion, sets, atrees } = await fetchWynnbuilderData();
 
   const items = [];
   let maxLevel = 106;
@@ -246,9 +294,11 @@ async function main() {
       setsVersion,
       itemCount: items.length,
       setCount: Object.keys(sets).length,
+      atreeNodeCount: Object.values(atrees).reduce((s, arr) => s + arr.length, 0),
       maxLevel,
     },
     sets,
+    atrees,
     items,
   };
 
@@ -259,7 +309,7 @@ async function main() {
 
   const sizeMb = (Buffer.byteLength(jsonStr, 'utf8') / (1024 * 1024)).toFixed(2);
   console.log(
-    `Synced ${items.length} gear items & ${Object.keys(sets).length} sets (max level ${maxLevel}) -> ${outPath} (${sizeMb} MB)`
+    `Synced ${items.length} gear items, ${Object.keys(sets).length} sets & ${payload.meta.atreeNodeCount} ability tree nodes (max level ${maxLevel}) -> ${outPath} (${sizeMb} MB)`
   );
 }
 

@@ -12,6 +12,7 @@ import {
 } from './constants';
 import { computeActiveSets, resolveIdValue, solveSkillPoints } from './skillPoints';
 import type {
+  AbilityTreeModifiers,
   ArchetypePreset,
   AttackSpeed,
   BuildMetrics,
@@ -221,7 +222,8 @@ function pickOptimalWeaponPowders(
   maxTier: 4 | 5 | 6,
   archetype: ArchetypePreset,
   playstyle: 'spell' | 'melee' | 'hybrid',
-  customSpellMult?: number
+  customSpellMult?: number,
+  treeMods?: AbilityTreeModifiers
 ): PowderAssignment['weapon'] {
   if (!usePowders || !weapon.powderSlots || weapon.powderSlots <= 0) {
     return [];
@@ -235,7 +237,7 @@ function pickOptimalWeaponPowders(
       element: elem,
       tier: maxTier,
     }));
-    const dmg = computeCombatMetrics(weapon, agg, totalSp, candidate, archetype, playstyle, customSpellMult);
+    const dmg = computeCombatMetrics(weapon, agg, totalSp, candidate, archetype, playstyle, customSpellMult, treeMods);
     if (dmg.dps > bestDps) {
       bestDps = dmg.dps;
       bestElem = elem;
@@ -275,7 +277,8 @@ function computeCombatMetrics(
   weaponPowders: PowderAssignment['weapon'],
   archetype: ArchetypePreset,
   playstyle: 'spell' | 'melee' | 'hybrid',
-  customSpellMult?: number
+  customSpellMult?: number,
+  treeMods?: AbilityTreeModifiers
 ): {
   dps: number;
   spellDps: number;
@@ -349,19 +352,28 @@ function computeCombatMetrics(
   const strDexMult = 1 + strPct + dexPct;
 
   // --- SPELL DAMAGE ---
-  const spellMult = customSpellMult ?? archetype.spellMult;
+  const baseSpellMult = customSpellMult ?? archetype.spellMult;
+  const spellMult = treeMods ? Math.max(1.5, baseSpellMult * 0.65 + treeMods.spellMultBonus) : baseSpellMult;
   // Spell base damage scales with weapon's BASE attack speed multiplier (Wynncraft spell normalization)
   let sNeutral = neutralAvg;
   const sElem: Record<ElementType, number> = { ...elemAvg };
-  // Apply spell elemental conversion from remaining neutral
+  // Apply spell elemental conversion from remaining neutral (archetype + ability tree)
+  const mergedConv: Partial<Record<ElementType, number>> = { ...archetype.spellConversions };
+  if (treeMods) {
+    for (const el of ELEMENTS) {
+      if (treeMods.elemConversions[el]) {
+        mergedConv[el] = (mergedConv[el] || 0) + treeMods.elemConversions[el]!;
+      }
+    }
+  }
   let spellConvSum = 0;
   for (const el of ELEMENTS) {
-    spellConvSum += archetype.spellConversions[el] || 0;
+    spellConvSum += mergedConv[el] || 0;
   }
   if (sNeutral > 0 && spellConvSum > 0) {
     const scale = spellConvSum > 1 ? 1 / spellConvSum : 1;
     for (const el of ELEMENTS) {
-      const c = (archetype.spellConversions[el] || 0) * scale;
+      const c = (mergedConv[el] || 0) * scale;
       if (c > 0) sElem[el] += sNeutral * c;
     }
     sNeutral = Math.max(0, sNeutral * (1 - Math.min(1, spellConvSum)));
@@ -405,19 +417,27 @@ function computeCombatMetrics(
   const slotIdx = archetype.primarySpellSlot - 1;
   const intCostFactor = 1 - intPct * 0.5; // INT reduces spell cost up to ~40.4%
   const pctCostFactor = 1 + agg.spellCostPct[slotIdx] / 100;
+  const treeCostDelta = treeMods ? treeMods.spellCostDelta : 0;
   const spellCost = Math.max(
     1,
-    Math.ceil(archetype.baseSpellCost * intCostFactor * pctCostFactor + agg.spellCostRaw[slotIdx])
+    Math.ceil(
+      archetype.baseSpellCost * intCostFactor * pctCostFactor +
+        agg.spellCostRaw[slotIdx] +
+        treeCostDelta
+    )
   );
 
   // --- MELEE DAMAGE ---
+  const effectiveMeleeMult = treeMods
+    ? Math.max(0.8, archetype.meleeMult * 0.75 + treeMods.meleeMultBonus)
+    : archetype.meleeMult;
   const baseMeleeMod = (agg.mainAttackDamage + agg.damage) / 100;
   const neutralMeleeMod = Math.max(
     0,
     1 + baseMeleeMod + (agg.neutralDamage + agg.neutralMainAttackDamage) / 100
   );
 
-  let meleeBaseTotal = neutralAvg * archetype.meleeMult * strDexMult * neutralMeleeMod;
+  let meleeBaseTotal = neutralAvg * effectiveMeleeMult * strDexMult * neutralMeleeMod;
   for (const el of ELEMENTS) {
     if (elemAvg[el] <= 0) continue;
     const elemMod = Math.max(
@@ -431,7 +451,7 @@ function computeCombatMetrics(
           agg.elemMainDmg[el]) /
           100
     );
-    meleeBaseTotal += elemAvg[el] * archetype.meleeMult * strDexMult * elemMod;
+    meleeBaseTotal += elemAvg[el] * effectiveMeleeMult * strDexMult * elemMod;
   }
 
   const totalRawMelee =
@@ -474,7 +494,8 @@ function computeFullMetrics(
   totalSp: SkillTuple,
   weaponPowders: PowderAssignment['weapon'],
   config: OptimizationConfig,
-  archetype: ArchetypePreset
+  archetype: ArchetypePreset,
+  treeMods?: AbilityTreeModifiers
 ): BuildMetrics {
   const combat = computeCombatMetrics(
     slots.weapon,
@@ -483,7 +504,8 @@ function computeFullMetrics(
     weaponPowders,
     archetype,
     config.playstyle,
-    config.customSpellMult
+    config.customSpellMult,
+    treeMods
   );
 
   // HP & EHP
@@ -497,11 +519,13 @@ function computeFullMetrics(
   const agiMitigation = agiDodge * 0.9; // Dodge reduces incoming hit by 90%
   const classDefMult = CLASS_INFO[config.wynnClass].baseDefMult;
   const incomingMult = Math.max(0.05, (1 - defReduction) * (1 - agiMitigation) * (2 - classDefMult));
-  const ehp = (hp / incomingMult) * archetype.ehpMult;
+  const ehpTreeMult = treeMods ? treeMods.ehpMultFactor : archetype.ehpMult;
+  const ehp = (hp / incomingMult) * ehpTreeMult;
 
   // Sustain: Mana & HP
   // Base natural mana regen is 25/5s (5/s) in Wynncraft 2.0+
-  const manaPerSec = 5 + agg.manaRegen / 5 + agg.manaSteal / 3;
+  const treeMana = treeMods ? treeMods.manaPerSecBonus : 0;
+  const manaPerSec = 5 + agg.manaRegen / 5 + agg.manaSteal / 3 + treeMana;
   const manaBurnPerSec =
     config.playstyle === 'melee'
       ? combat.spellCost * 0.25
@@ -537,7 +561,7 @@ function computeFullMetrics(
     hprEffective,
     sustainScore,
     xpBonus: agg.combatExperience,
-    walkSpeed: agg.walkSpeed,
+    walkSpeed: agg.walkSpeed + (treeMods ? treeMods.walkSpeedBonus : 0),
     lootBonus: agg.lootBonus,
   };
 }
@@ -619,7 +643,8 @@ function allocateLeftoverSp(
   sp: SkillPointSolution,
   weaponPowders: PowderAssignment['weapon'],
   config: OptimizationConfig,
-  archetype: ArchetypePreset
+  archetype: ArchetypePreset,
+  treeMods?: AbilityTreeModifiers
 ): SkillPointSolution {
   if (!sp.feasible) return sp;
   let remaining = sp.budget - sp.totalAssigned;
@@ -629,7 +654,7 @@ function allocateLeftoverSp(
   const total: SkillTuple = [...sp.total];
 
   const evalForTotal = (t: SkillTuple) => {
-    const m = computeFullMetrics(slots, agg, t, weaponPowders, config, archetype);
+    const m = computeFullMetrics(slots, agg, t, weaponPowders, config, archetype, treeMods);
     return computeScalarScore(m, sp, config).score;
   };
 
@@ -690,7 +715,8 @@ export function evaluateBuild(
   slots: Record<EquipSlot, WynnItem>,
   config: OptimizationConfig,
   setsDb: Record<string, SetDef>,
-  fastMode = false
+  fastMode = false,
+  treeMods?: AbilityTreeModifiers
 ): EvaluatedBuild {
   const items = EQUIP_SLOTS.map((s) => slots[s]);
   const { activeSets, illegal } = computeActiveSets(items, setsDb);
@@ -721,12 +747,13 @@ export function evaluateBuild(
     config.filters.maxPowderTier,
     archetype,
     config.playstyle,
-    config.customSpellMult
+    config.customSpellMult,
+    treeMods
   );
 
   // Allocate leftover SP (in fastMode use larger chunks via same helper, or full precision)
   if (!fastMode || sp.feasible) {
-    sp = allocateLeftoverSp(slots, agg, sp, weaponPowders, config, archetype);
+    sp = allocateLeftoverSp(slots, agg, sp, weaponPowders, config, archetype, treeMods);
   }
 
   // Re-check powders after SP allocation if not fastMode
@@ -740,7 +767,8 @@ export function evaluateBuild(
         config.filters.maxPowderTier,
         archetype,
         config.playstyle,
-        config.customSpellMult
+        config.customSpellMult,
+        treeMods
       );
 
   const armourPowders = pickArmourPowders(
@@ -749,7 +777,7 @@ export function evaluateBuild(
     config.filters.maxPowderTier
   );
 
-  const metrics = computeFullMetrics(slots, agg, sp.total, finalWeaponPowders, config, archetype);
+  const metrics = computeFullMetrics(slots, agg, sp.total, finalWeaponPowders, config, archetype, treeMods);
   const { score, constraintsMet } = computeScalarScore(metrics, sp, config);
 
   const id = getCanonicalBuildId(slots);

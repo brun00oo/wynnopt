@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Lock, RotateCcw, Unlock } from 'lucide-react';
+import { getAbilityPointBudget } from '../engine/abilityTree';
 import {
   ARCHETYPE_PRESETS,
   CLASS_INFO,
@@ -76,7 +77,13 @@ export function ConfigSidebar({
   );
 
   const spBudget = getSkillPointBudget(config.level);
+  const apBudget = getAbilityPointBudget(config.level);
   const maxLevel = db?.meta.maxLevel ?? 120;
+
+  const classTreeArchetypes = useMemo(() => {
+    const nodes = db?.atrees?.[config.wynnClass] || [];
+    return Array.from(new Set(nodes.map((n) => n.archetype).filter((a): a is string => Boolean(a))));
+  }, [db, config.wynnClass]);
 
   const updateClass = (wynnClass: WynnClass) => {
     const firstArch = ARCHETYPE_PRESETS.find((a) => a.wynnClass === wynnClass)!;
@@ -87,6 +94,7 @@ export function ConfigSidebar({
       wynnClass,
       archetypeId: firstArch.id,
       playstyle: firstArch.playstyle,
+      abilityTreeFocusArchetype: 'auto',
       lockedItems: nextLocked,
     });
   };
@@ -145,7 +153,7 @@ export function ConfigSidebar({
         <div className="flex items-baseline justify-between">
           <h2 className="text-[14px] font-semibold text-[var(--ink)]">Classe e nível</h2>
           <span className="font-mono-num text-[13px] text-[var(--muted)]">
-            {spBudget} SP
+            {spBudget} SP · {apBudget} AP
           </span>
         </div>
 
@@ -204,7 +212,7 @@ export function ConfigSidebar({
 
         <div className="space-y-1.5">
           <label htmlFor="archetype-select" className="block text-[13px] font-medium text-[var(--ink-secondary)]">
-            Arquétipo
+            Rotação base (arquétipo)
           </label>
           <select
             id="archetype-select"
@@ -225,6 +233,41 @@ export function ConfigSidebar({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label htmlFor="atree-focus" className="text-[13px] font-medium text-[var(--ink-secondary)]">
+              Ability tree ótima
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[13px] text-[var(--muted)]">
+              <input
+                type="checkbox"
+                checked={config.optimizeAbilityTree !== false}
+                onChange={(e) =>
+                  onChange({ ...config, optimizeAbilityTree: e.target.checked })
+                }
+              />
+              <span>Ativa</span>
+            </label>
+          </div>
+          {config.optimizeAbilityTree !== false && (
+            <select
+              id="atree-focus"
+              value={config.abilityTreeFocusArchetype || 'auto'}
+              onChange={(e) =>
+                onChange({ ...config, abilityTreeFocusArchetype: e.target.value })
+              }
+              className="field-input"
+            >
+              <option value="auto">Automático (melhor ramo para os pesos)</option>
+              {classTreeArchetypes.map((arch) => (
+                <option key={arch} value={arch}>
+                  Priorizar {arch}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-1">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { ConfigSidebar } from './components/ConfigSidebar';
 import { BuildDetails } from './components/BuildDetails';
+import { AbilityTreePanel } from './components/AbilityTreePanel';
 import { ParetoScatter } from './components/ParetoScatter';
 import { ParetoTable } from './components/ParetoTable';
 import type { WorkerRequest, WorkerResponse } from './engine/optimizer.worker';
@@ -18,6 +19,8 @@ const DEFAULT_CONFIG: OptimizationConfig = {
   level: 105,
   archetypeId: 'mage-riftwalker',
   playstyle: 'spell',
+  optimizeAbilityTree: true,
+  abilityTreeFocusArchetype: 'auto',
   rollMode: 'max',
   weights: {
     dps: 85,
@@ -301,8 +304,17 @@ export default function App() {
             />
           )}
 
+          {result?.abilityTree && db?.atrees?.[result.abilityTree.wynnClass] && (
+            <div className="border-t border-[var(--line)] pt-6">
+              <AbilityTreePanel
+                nodes={db.atrees[result.abilityTree.wynnClass]!}
+                solution={result.abilityTree}
+              />
+            </div>
+          )}
+
           {result && result.paretoFront.length > 0 && (
-            <div className="space-y-6 pt-2">
+            <div className="space-y-6 border-t border-[var(--line)] pt-6">
               <ParetoScatter
                 builds={result.paretoFront}
                 selectedId={selectedBuild?.id ?? null}

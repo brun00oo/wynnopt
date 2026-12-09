@@ -81,6 +81,57 @@ export interface SetDef {
   bonuses: Array<Record<string, number>>;
 }
 
+export interface AbilityNodeEffect {
+  type: string;
+  name?: string;
+  cost?: number;
+  base_spell?: number;
+  target_part?: string;
+  multipliers?: number[];
+  bonuses?: Array<{ type?: string; name?: string; value?: number }>;
+  parts?: Array<{ name?: string; multipliers?: number[]; hits?: Record<string, number> }>;
+}
+
+export interface AbilityNode {
+  id: number;
+  name: string;
+  desc: string;
+  cost: number;
+  row: number;
+  col: number;
+  parents: number[];
+  dependencies: number[];
+  blockers: number[];
+  archetype?: string;
+  archetypeReq?: number;
+  baseAbil?: number;
+  effects: AbilityNodeEffect[];
+  properties: Record<string, unknown>;
+}
+
+export interface AbilityTreeModifiers {
+  spellMultBonus: number;
+  meleeMultBonus: number;
+  spellCostDelta: number;
+  manaPerSecBonus: number;
+  ehpMultFactor: number;
+  walkSpeedBonus: number;
+  elemConversions: Partial<Record<ElementType, number>>;
+}
+
+export interface AbilityTreeSolution {
+  wynnClass: WynnClass;
+  level: number;
+  apBudget: number;
+  apUsed: number;
+  selectedNodeIds: number[];
+  dominantArchetype: string;
+  archetypeCounts: Record<string, number>;
+  modifiers: AbilityTreeModifiers;
+  score: number;
+  valid: boolean;
+}
+
 export interface WynnDatabase {
   meta: {
     syncedAt: string;
@@ -88,9 +139,11 @@ export interface WynnDatabase {
     setsVersion: string;
     itemCount: number;
     setCount: number;
+    atreeNodeCount?: number;
     maxLevel: number;
   };
   sets: Record<string, SetDef>;
+  atrees?: Partial<Record<WynnClass, AbilityNode[]>>;
   items: WynnItem[];
 }
 
@@ -148,6 +201,8 @@ export interface OptimizationConfig {
   archetypeId: string;
   playstyle: Playstyle;
   customSpellMult?: number;
+  optimizeAbilityTree?: boolean;
+  abilityTreeFocusArchetype?: 'auto' | string;
   rollMode: RollMode;
   weights: BuildWeights;
   constraints: BuildConstraints;
@@ -227,5 +282,6 @@ export interface OptimizationResult {
   bestBuild: EvaluatedBuild | null;
   paretoFront: EvaluatedBuild[];
   topBuilds: EvaluatedBuild[];
+  abilityTree: AbilityTreeSolution | null;
   stats: OptimizationStats;
 }

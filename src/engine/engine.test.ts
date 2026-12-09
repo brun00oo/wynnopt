@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  getAbilityPointBudget,
+  optimizeAbilityTree,
+  validateAbilityTree,
+} from './abilityTree';
 import { EQUIP_SLOTS, getSkillPointBudget, skillPointsToPct } from './constants';
 import { runOptimization } from './optimizer';
 import { solveSkillPoints } from './skillPoints';
-import type { EquipSlot, OptimizationConfig, WynnDatabase, WynnItem } from './types';
+import type { EquipSlot, OptimizationConfig, WynnClass, WynnDatabase, WynnItem } from './types';
 
 const dbPath = path.resolve(process.cwd(), 'public', 'data', 'wynn-db.json');
 const db = JSON.parse(fs.readFileSync(dbPath, 'utf8')) as WynnDatabase;
@@ -138,5 +143,36 @@ describe('Wynncraft mathematical engine', () => {
     const res = runOptimization(db, cfg);
     expect(res.bestBuild).not.toBeNull();
     expect(res.bestBuild!.slots.helmet.id).toBe(morphStardust!.id);
+    expect(res.abilityTree).not.toBeNull();
+    expect(res.abilityTree!.valid).toBe(true);
+  });
+
+  it('optimizes valid connected Ability Trees for all 5 classes across levels', () => {
+    expect(getAbilityPointBudget(1)).toBe(1);
+    expect(getAbilityPointBudget(10)).toBe(10);
+    expect(getAbilityPointBudget(104)).toBe(45);
+    expect(getAbilityPointBudget(120)).toBe(45);
+
+    const classes: WynnClass[] = ['mage', 'archer', 'warrior', 'assassin', 'shaman'];
+    for (const cls of classes) {
+      const nodes = db.atrees?.[cls];
+      expect(nodes && nodes.length > 60).toBe(true);
+
+      for (const level of [20, 60, 105]) {
+        const cfg = makeBaseConfig({ wynnClass: cls, level });
+        const sol = optimizeAbilityTree(nodes, cfg);
+        expect(sol).not.toBeNull();
+        expect(sol!.valid).toBe(true);
+        expect(sol!.apUsed).toBeGreaterThan(0);
+        expect(sol!.apUsed).toBeLessThanOrEqual(getAbilityPointBudget(level));
+
+        const verify = validateAbilityTree(
+          nodes!,
+          new Set(sol!.selectedNodeIds),
+          getAbilityPointBudget(level)
+        );
+        expect(verify.valid).toBe(true);
+      }
+    }
   });
 });
