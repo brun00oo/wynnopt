@@ -7,6 +7,21 @@ interface AbilityTreePanelProps {
   solution: AbilityTreeSolution;
 }
 
+function formatSignedPct(val: number): string {
+  const pct = Math.round(val * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
+
+function cleanNodeDesc(desc: string): string {
+  return desc
+    .replace(/&emsp;|&ensp;|&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
   const [simLevel, setSimLevel] = useState<number>(solution.level);
   const [inspectedId, setInspectedId] = useState<number | null>(null);
@@ -184,7 +199,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
         <div className="p-3.5">
           <div className="text-[13px] text-[var(--muted)]">Impacto no dano</div>
           <div className="mt-0.5 font-mono-num text-[16px] font-semibold text-[var(--ink)]">
-            +{Math.round(solution.modifiers.spellMultBonus * 100)}% Spell · +{Math.round(solution.modifiers.meleeMultBonus * 100)}% Melee
+            {formatSignedPct(solution.modifiers.spellMultBonus)} Spell · {formatSignedPct(solution.modifiers.meleeMultBonus)} Melee
           </div>
           <div className="font-mono-num text-[13px] text-[var(--muted)]">
             Custo {solution.modifiers.spellCostDelta <= 0 ? '' : '+'}{solution.modifiers.spellCostDelta.toFixed(1)}m
@@ -473,7 +488,7 @@ function NodeInspector({
           )}
 
           <p className="text-[13px] leading-relaxed text-[var(--ink-secondary)] border-t border-[var(--line)] pt-3">
-            {node.desc || 'Nó de conexão / melhoria de habilidade.'}
+            {node.desc ? cleanNodeDesc(node.desc) : 'Nó de conexão / melhoria de habilidade.'}
           </p>
 
           {node.parents.length > 0 && (

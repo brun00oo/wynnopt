@@ -185,7 +185,9 @@ export default function App() {
       }
     };
 
-    fetch(`${import.meta.env.BASE_URL}data/wynn-db.json`)
+    fetch(`${import.meta.env.BASE_URL}data/wynn-db.json?v=${encodeURIComponent(__WYNN_DB_VERSION__)}`, {
+      cache: 'no-cache',
+    })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status} ao carregar /data/wynn-db.json`);
         return res.json() as Promise<WynnDatabase>;
