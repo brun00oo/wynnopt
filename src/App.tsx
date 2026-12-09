@@ -20,7 +20,7 @@ const DEFAULT_CONFIG: OptimizationConfig = {
   archetypeId: 'mage-riftwalker',
   playstyle: 'spell',
   optimizeAbilityTree: true,
-  abilityTreeFocusArchetype: 'auto',
+  abilityTreeFocusArchetype: 'Riftwalker',
   rollMode: 'max',
   weights: {
     dps: 85,

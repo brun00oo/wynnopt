@@ -85,6 +85,8 @@ export function ConfigSidebar({
     return Array.from(new Set(nodes.map((n) => n.archetype).filter((a): a is string => Boolean(a))));
   }, [db, config.wynnClass]);
 
+  const extractArchetypeName = (presetName: string) => presetName.split(' (')[0].trim();
+
   const updateClass = (wynnClass: WynnClass) => {
     const firstArch = ARCHETYPE_PRESETS.find((a) => a.wynnClass === wynnClass)!;
     const nextLocked = { ...config.lockedItems };
@@ -94,7 +96,7 @@ export function ConfigSidebar({
       wynnClass,
       archetypeId: firstArch.id,
       playstyle: firstArch.playstyle,
-      abilityTreeFocusArchetype: 'auto',
+      abilityTreeFocusArchetype: extractArchetypeName(firstArch.name),
       lockedItems: nextLocked,
     });
   };
@@ -223,6 +225,9 @@ export function ConfigSidebar({
                 ...config,
                 archetypeId: e.target.value,
                 playstyle: arch ? arch.playstyle : config.playstyle,
+                abilityTreeFocusArchetype: arch
+                  ? extractArchetypeName(arch.name)
+                  : config.abilityTreeFocusArchetype,
               });
             }}
             className="field-input"

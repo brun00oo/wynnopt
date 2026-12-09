@@ -69,20 +69,43 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
 
   const simApBudget = getAbilityPointBudget(simLevel);
 
-  // Compact row coordinates for official 9-column Wynncraft tree
-  const { layoutNodes, edges, svgWidth, svgHeight } = useMemo(() => {
+  // Compact row coordinates for official 9-column Wynncraft tree + archetype column headers
+  const { layoutNodes, edges, svgWidth, svgHeight, archHeaders } = useMemo(() => {
     const distinctRows = Array.from(new Set(nodes.map((n) => n.row))).sort((a, b) => a - b);
     const rowIndex = new Map<number, number>(distinctRows.map((r, idx) => [r, idx]));
 
     const colStep = 64;
     const rowStep = 44;
     const padX = 44;
-    const padY = 30;
+    const padTop = 44;
+    const padBottom = 30;
+
+    // Compute average X column per archetype to place clean header labels at top of graph
+    const archCols = new Map<string, number[]>();
+    for (const n of nodes) {
+      if (!n.archetype) continue;
+      const list = archCols.get(n.archetype) || [];
+      list.push(n.col);
+      archCols.set(n.archetype, list);
+    }
+    const headers = Array.from(archCols.entries())
+      .map(([name, cols]) => ({
+        name,
+        avgCol: cols.reduce((s, c) => s + c, 0) / cols.length,
+      }))
+      .sort((a, b) => a.avgCol - b.avgCol)
+      .map((h, idx, arr) => ({
+        name: h.name,
+        x:
+          arr.length === 3
+            ? padX + (idx === 0 ? 1.5 : idx === 1 ? 4 : 6.5) * colStep
+            : padX + h.avgCol * colStep,
+      }));
 
     const positioned = nodes.map((n) => ({
       node: n,
       cx: padX + n.col * colStep,
-      cy: padY + (rowIndex.get(n.row) ?? 0) * rowStep,
+      cy: padTop + (rowIndex.get(n.row) ?? 0) * rowStep,
       activeNow: activeAtSimLevel.has(n.id),
       inFinalTree: fullTargetSet.has(n.id),
       stepInfo: stepByNodeId.get(n.id),
@@ -119,7 +142,8 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
       layoutNodes: positioned,
       edges: edgeList,
       svgWidth: padX * 2 + 8 * colStep,
-      svgHeight: padY * 2 + Math.max(1, distinctRows.length - 1) * rowStep,
+      svgHeight: padTop + padBottom + Math.max(1, distinctRows.length - 1) * rowStep,
+      archHeaders: headers,
     };
   }, [nodes, activeAtSimLevel, fullTargetSet, stepByNodeId]);
 
@@ -335,6 +359,22 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
               role="img"
               aria-label={`Grafo da Ability Tree para ${solution.wynnClass} nível ${simLevel}`}
             >
+              {/* Archetype Column Headers */}
+              {archHeaders.map((h) => (
+                <text
+                  key={h.name}
+                  x={h.x}
+                  y={18}
+                  textAnchor="middle"
+                  fill={h.name === solution.dominantArchetype ? 'var(--action)' : 'var(--muted)'}
+                  fontSize={12}
+                  fontWeight={600}
+                  fontFamily="IBM Plex Sans, sans-serif"
+                >
+                  {h.name}
+                </text>
+              ))}
+
               {edges
                 .filter((e) => !e.activeNow && !e.inFinalTree)
                 .map((e) => (
