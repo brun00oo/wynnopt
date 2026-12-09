@@ -2,6 +2,7 @@ import type {
   AbilityNode,
   AbilityTreeModifiers,
   AbilityTreeSolution,
+  AbilityUnlockStep,
   ElementType,
   OptimizationConfig,
 } from './types';
@@ -24,6 +25,15 @@ export function getAbilityPointBudget(level: number): number {
     else break;
   }
   return ap;
+}
+
+/**
+ * Returns the minimum combat level at which the player has at least `requiredAp` total AP.
+ */
+export function getMinLevelForAp(requiredAp: number): number {
+  if (requiredAp <= 0) return 1;
+  const idx = Math.min(AP_MILESTONE_LEVELS.length - 1, requiredAp - 1);
+  return AP_MILESTONE_LEVELS[idx];
 }
 
 interface NodeContribution {
@@ -461,24 +471,36 @@ function buildGreedySteinerTree(
       const chain = findShortestUnlockPath(cand.id, byId, selected, blocked, remaining);
       if (!chain || chain.length === 0) continue;
 
-      // Check archetypeReq for every node in chain
-      const nextArchCounts = { ...archCounts };
-      for (const nid of chain) {
-        const n = byId.get(nid)!;
-        if (n.archetype) nextArchCounts[n.archetype] = (nextArchCounts[n.archetype] || 0) + 1;
-      }
+      // Verify chain can be unlocked sequentially respecting parents, dependencies, and archetypeReq
+      const simUnlocked = new Set<number>(selected);
+      const simArchCounts = { ...archCounts };
+      const simPending = new Set<number>(chain);
+      let chainSeqOk = true;
 
-      let archOk = true;
-      for (const nid of chain) {
-        const n = byId.get(nid)!;
-        if (n.archetype && n.archetypeReq && n.archetypeReq > 0) {
-          if ((nextArchCounts[n.archetype] || 0) - 1 < n.archetypeReq) {
-            archOk = false;
-            break;
+      while (simPending.size > 0) {
+        let progressed = false;
+        for (const nid of Array.from(simPending)) {
+          const n = byId.get(nid)!;
+          const pOk = n.parents.length === 0 || n.parents.some((p) => simUnlocked.has(p));
+          const dOk = n.dependencies.every((d) => simUnlocked.has(d));
+          const aOk =
+            !n.archetype ||
+            !n.archetypeReq ||
+            n.archetypeReq <= 0 ||
+            (simArchCounts[n.archetype] || 0) >= n.archetypeReq;
+          if (pOk && dOk && aOk) {
+            simUnlocked.add(nid);
+            if (n.archetype) simArchCounts[n.archetype] = (simArchCounts[n.archetype] || 0) + 1;
+            simPending.delete(nid);
+            progressed = true;
           }
         }
+        if (!progressed) {
+          chainSeqOk = false;
+          break;
+        }
       }
-      if (!archOk) continue;
+      if (!chainSeqOk) continue;
 
       let chainCost = 0;
       let chainScore = 0;
@@ -509,9 +531,97 @@ function buildGreedySteinerTree(
 }
 
 /**
+ * Computes an exact monotonic level-by-level unlock order (Lv. 1 -> target level)
+ * for all nodes in `selectedIds`, respecting parents, dependencies, archetypeReq,
+ * and AP gained at each milestone level (including saving 1 AP when a 2-AP node is next).
+ */
+function buildLevelByLevelOrder(
+  byId: Map<number, AbilityNode>,
+  selectedIds: Set<number>,
+  nodeScores: Map<number, number>
+): AbilityUnlockStep[] {
+  const unlocked = new Set<number>();
+  const archCounts: Record<string, number> = {};
+  const steps: AbilityUnlockStep[] = [];
+  let apSpent = 0;
+
+  // Precompute subtree size/value inside selectedIds so connector nodes leading to big keystones are prioritized
+  const childrenInSelected = new Map<number, number[]>();
+  for (const id of selectedIds) {
+    const n = byId.get(id);
+    if (!n) continue;
+    for (const p of n.parents) {
+      if (selectedIds.has(p)) {
+        const list = childrenInSelected.get(p) || [];
+        list.push(id);
+        childrenInSelected.set(p, list);
+      }
+    }
+  }
+
+  const remaining = new Set<number>(selectedIds);
+
+  while (remaining.size > 0) {
+    // Find all nodes in `remaining` whose parents, dependencies, and archetypeReq are currently satisfied
+    const ready: AbilityNode[] = [];
+    for (const id of remaining) {
+      const n = byId.get(id)!;
+      const parentOk =
+        n.parents.length === 0 || n.parents.some((p) => unlocked.has(p));
+      if (!parentOk) continue;
+
+      const depsOk = n.dependencies.every((d) => unlocked.has(d));
+      if (!depsOk) continue;
+
+      if (n.archetype && n.archetypeReq && n.archetypeReq > 0) {
+        if ((archCounts[n.archetype] || 0) < n.archetypeReq) continue;
+      }
+      ready.push(n);
+    }
+
+    if (ready.length === 0) break;
+
+    // Prioritize by immediate score/AP + lookahead bonus for unlocking children in the target tree
+    ready.sort((a, b) => {
+      const aChildBonus = (childrenInSelected.get(a.id)?.length ?? 0) * 0.15;
+      const bChildBonus = (childrenInSelected.get(b.id)?.length ?? 0) * 0.15;
+      const aVal = ((nodeScores.get(a.id) ?? 0) + aChildBonus) / Math.max(1, a.cost);
+      const bVal = ((nodeScores.get(b.id) ?? 0) + bChildBonus) / Math.max(1, b.cost);
+      return bVal - aVal || a.row - b.row || a.id - b.id;
+    });
+
+    const chosen = ready[0];
+    const prevApSpent = apSpent;
+    apSpent += chosen.cost;
+    const unlockLevel = getMinLevelForAp(apSpent);
+    const apBudgetAtLevel = getAbilityPointBudget(unlockLevel);
+
+    unlocked.add(chosen.id);
+    remaining.delete(chosen.id);
+    if (chosen.archetype) {
+      archCounts[chosen.archetype] = (archCounts[chosen.archetype] || 0) + 1;
+    }
+
+    steps.push({
+      step: steps.length + 1,
+      unlockLevel,
+      apBudgetAtLevel,
+      apSpentAfter: apSpent,
+      nodeId: chosen.id,
+      nodeName: chosen.name,
+      cost: chosen.cost,
+      archetype: chosen.archetype,
+      savedApFromPrev: chosen.cost > 1 && prevApSpent > 0,
+    });
+  }
+
+  return steps;
+}
+
+/**
  * Optimizes the Wynncraft Ability Tree for the given class, combat level, and multi-objective weights.
  * Evaluates Steiner-lookahead trees across all 3 class archetypes + hybrid, returning the mathematically
- * highest-scoring valid connected subgraph within the level's AP budget.
+ * highest-scoring valid connected subgraph within the level's AP budget plus exact level-by-level unlock order.
  */
 export function optimizeAbilityTree(
   nodes: AbilityNode[] | undefined,
@@ -574,6 +684,11 @@ export function optimizeAbilityTree(
     }
   }
 
+  const neutralScores = new Map<number, number>();
+  for (const n of nodes) {
+    neutralScores.set(n.id, scoreNodeForConfig(n, contribs.get(n.id)!, config, null));
+  }
+  const unlockOrder = buildLevelByLevelOrder(byId, bestSet, neutralScores);
   const modifiers = aggregateTreeModifiers(nodes, bestSet);
 
   return {
@@ -582,6 +697,7 @@ export function optimizeAbilityTree(
     apBudget,
     apUsed: check.apUsed,
     selectedNodeIds: Array.from(bestSet).sort((a, b) => a - b),
+    unlockOrder,
     dominantArchetype,
     archetypeCounts,
     modifiers,

@@ -172,6 +172,23 @@ describe('Wynncraft mathematical engine', () => {
           getAbilityPointBudget(level)
         );
         expect(verify.valid).toBe(true);
+
+        // Verify monotonic level-by-level unlock order covers every selected node and every prefix is valid
+        expect(sol!.unlockOrder.length).toBe(sol!.selectedNodeIds.length);
+        let prevLv = 1;
+        const prefixSet = new Set<number>();
+        for (const step of sol!.unlockOrder) {
+          expect(step.unlockLevel).toBeGreaterThanOrEqual(prevLv);
+          expect(step.unlockLevel).toBeLessThanOrEqual(level);
+          prevLv = step.unlockLevel;
+          prefixSet.add(step.nodeId);
+          const prefixValid = validateAbilityTree(
+            nodes!,
+            prefixSet,
+            getAbilityPointBudget(step.unlockLevel)
+          );
+          expect(prefixValid.valid).toBe(true);
+        }
       }
     }
   });

@@ -119,12 +119,25 @@ export interface AbilityTreeModifiers {
   elemConversions: Partial<Record<ElementType, number>>;
 }
 
+export interface AbilityUnlockStep {
+  step: number;
+  unlockLevel: number;
+  apBudgetAtLevel: number;
+  apSpentAfter: number;
+  nodeId: number;
+  nodeName: string;
+  cost: number;
+  archetype?: string;
+  savedApFromPrev?: boolean;
+}
+
 export interface AbilityTreeSolution {
   wynnClass: WynnClass;
   level: number;
   apBudget: number;
   apUsed: number;
   selectedNodeIds: number[];
+  unlockOrder: AbilityUnlockStep[];
   dominantArchetype: string;
   archetypeCounts: Record<string, number>;
   modifiers: AbilityTreeModifiers;

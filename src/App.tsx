@@ -88,6 +88,7 @@ export default function App() {
   const [db, setDb] = useState<WynnDatabase | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
   const [config, setConfig] = useState<OptimizationConfig>(DEFAULT_CONFIG);
+  const [activeTab, setActiveTab] = useState<'build' | 'atree' | 'pareto'>('build');
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState({ phase: 'Carregando banco de dados...', percent: 0, evaluations: 0 });
   const [result, setResult] = useState<OptimizationResult | null>(null);
@@ -296,7 +297,54 @@ export default function App() {
             </div>
           )}
 
-          {selectedBuild && (
+          {/* Top-level Workspace Tabs */}
+          {result && (
+            <nav
+              aria-label="Seções do resultado"
+              className="flex flex-wrap items-center gap-1 border-b border-[var(--line)]"
+            >
+              {(
+                [
+                  ['build', 'Build e equipamentos', null],
+                  [
+                    'atree',
+                    'Ability tree (por nível)',
+                    result.abilityTree
+                      ? `${result.abilityTree.apUsed}/${result.abilityTree.apBudget} AP`
+                      : null,
+                  ],
+                  [
+                    'pareto',
+                    'Fronteira de Pareto',
+                    result.paretoFront.length > 0 ? String(result.paretoFront.length) : null,
+                  ],
+                ] as const
+              ).map(([tabKey, label, badge]) => {
+                const active = activeTab === tabKey;
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setActiveTab(tabKey)}
+                    className={`relative -mb-px flex cursor-pointer items-center gap-2 border-b-2 px-4 py-2.5 text-[14px] font-medium transition ${
+                      active
+                        ? 'border-[var(--action)] text-[var(--ink)]'
+                        : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {badge && (
+                      <span className="font-mono-num text-[13px] text-[var(--muted)]">
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {activeTab === 'build' && selectedBuild && (
             <BuildDetails
               build={selectedBuild}
               config={config}
@@ -304,26 +352,33 @@ export default function App() {
             />
           )}
 
-          {result?.abilityTree && db?.atrees?.[result.abilityTree.wynnClass] && (
-            <div className="border-t border-[var(--line)] pt-6">
+          {activeTab === 'atree' &&
+            (result?.abilityTree && db?.atrees?.[result.abilityTree.wynnClass] ? (
               <AbilityTreePanel
                 nodes={db.atrees[result.abilityTree.wynnClass]!}
                 solution={result.abilityTree}
               />
-            </div>
-          )}
+            ) : (
+              <div className="rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--g-alt)] p-6 text-[14px] text-[var(--muted)]">
+                Ative a opção <strong>Ability tree ótima</strong> na barra lateral e clique em <strong>Otimizar build</strong> para gerar a progressão nível a nível.
+              </div>
+            ))}
 
-          {result && result.paretoFront.length > 0 && (
-            <div className="space-y-6 border-t border-[var(--line)] pt-6">
+          {activeTab === 'pareto' && result && result.paretoFront.length > 0 && (
+            <div className="space-y-6">
               <ParetoScatter
                 builds={result.paretoFront}
                 selectedId={selectedBuild?.id ?? null}
-                onSelect={setSelectedBuild}
+                onSelect={(b) => {
+                  setSelectedBuild(b);
+                }}
               />
               <ParetoTable
                 builds={result.paretoFront}
                 selectedId={selectedBuild?.id ?? null}
-                onSelect={setSelectedBuild}
+                onSelect={(b) => {
+                  setSelectedBuild(b);
+                }}
               />
             </div>
           )}
