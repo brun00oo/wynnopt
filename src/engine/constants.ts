@@ -18,6 +18,11 @@ export const EQUIP_SLOTS: EquipSlot[] = [
   'weapon',
 ];
 
+export const SLOT_LABELS: Record<EquipSlot,string> = {
+  helmet:'Capacete', chestplate:'Peitoral', leggings:'Calças', boots:'Botas',
+  ring1:'Anel 1', ring2:'Anel 2', bracelet:'Pulseira', necklace:'Colar', weapon:'Arma'
+};
+
 export const ARMOUR_SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'] as const;
 
 export const SKILL_NAMES = ['STR', 'DEX', 'INT', 'DEF', 'AGI'] as const;

@@ -1,6 +1,12 @@
+import { Sprite } from './Sprite';
+import { Modal } from './Modal';
 import { useState } from 'react';
 import {
   Check,
+  Swords,
+  Shield,
+  Droplet,
+  Footprints,
   Copy,
   Download,
   ExternalLink,
@@ -10,6 +16,7 @@ import {
 import {
   ATTACK_SPEED_LABELS,
   EQUIP_SLOTS,
+  SLOT_LABELS,
   SKILL_FULL_NAMES,
   SKILL_NAMES,
 } from '../engine/constants';
@@ -20,20 +27,9 @@ import type { EquipSlot, EvaluatedBuild, OptimizationConfig, WynnItem } from '..
 interface BuildDetailsProps {
   build: EvaluatedBuild;
   config: OptimizationConfig;
+  draft: OptimizationConfig;
   onToggleLock: (slot: EquipSlot, itemId: string) => void;
 }
-
-const SLOT_LABELS: Record<EquipSlot, string> = {
-  helmet: 'Helmet',
-  chestplate: 'Chestplate',
-  leggings: 'Leggings',
-  boots: 'Boots',
-  ring1: 'Ring 1',
-  ring2: 'Ring 2',
-  bracelet: 'Bracelet',
-  necklace: 'Necklace',
-  weapon: 'Weapon',
-};
 
 function summarizeTopIds(item: WynnItem, rollMode: 'max' | 'average'): string[] {
   const highlights: Array<[string, string]> = [
@@ -60,12 +56,20 @@ function summarizeTopIds(item: WynnItem, rollMode: 'max' | 'average'): string[] 
   return out;
 }
 
-export function BuildDetails({ build, config, onToggleLock }: BuildDetailsProps) {
+export function ExportBuild({ build, config }: Pick<BuildDetailsProps, 'build' | 'config'>) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const handleCopyMarkdown = async () => {
     const md = formatBuildMarkdown(build, config);
-    await navigator.clipboard.writeText(md);
+    try {
+      await navigator.clipboard.writeText(md);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -80,8 +84,13 @@ export function BuildDetails({ build, config, onToggleLock }: BuildDetailsProps)
       items: Object.fromEntries(
         EQUIP_SLOTS.map((s) => [
           s,
-          { id: build.slots[s].id, name: build.slots[s].name, level: build.slots[s].level, tier: build.slots[s].tier },
-        ])
+          {
+            id: build.slots[s].id,
+            name: build.slots[s].name,
+            level: build.slots[s].level,
+            tier: build.slots[s].tier,
+          },
+        ]),
       ),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -94,197 +103,278 @@ export function BuildDetails({ build, config, onToggleLock }: BuildDetailsProps)
   };
 
   return (
-    <div className="space-y-6">
-      {/* Status & Actions Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-2 text-[14px] font-medium text-[var(--ink)]">
-            <span
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ backgroundColor: build.constraintsMet ? 'var(--ok)' : 'var(--warn)' }}
+    <div className="export">
+      <button className="btn-secondary" onClick={() => setOpen(true)} aria-label="Exportar build">
+        <Download size={16} />
+        <span>Exportar</span>
+      </button>
+      {open && (
+        <Modal label="Exportar build" onClose={() => setOpen(false)}>
+          <h2>Exportar build</h2>
+          <p className="capitalize">
+            {config.wynnClass} · Nível {config.level} · {build.slots.weapon.name}
+          </p>
+          <div className="export-actions">
+            <button className="btn-secondary" onClick={handleCopyMarkdown}>
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              {copied ? 'Copiado' : 'Copiar Markdown'}
+            </button>
+            <button className="btn-secondary" onClick={handleDownloadJson}>
+              <Download size={16} />
+              Baixar JSON
+            </button>
+            <a
+              href="https://hppeng-wynn.github.io/builder/"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary"
+            >
+              <ExternalLink size={16} />
+              Abrir WynnBuilder
+            </a>
+          </div>
+          {failed && (
+            <textarea
+              readOnly
+              aria-label="Copiar Markdown manualmente"
+              onFocus={(e) => e.target.select()}
+              value={formatBuildMarkdown(build, config)}
             />
-            {build.constraintsMet
-              ? 'Build válida'
-              : !build.sp.feasible
-                ? `Restrição parcial (déficit de ${build.sp.deficit} SP)`
-                : 'Restrição parcial (mínimos de EHP/Mana/XP/WS)'}
-          </span>
-          <span className="text-[var(--line-strong)]">|</span>
-          <span className="font-mono-num text-[13px] text-[var(--muted)]">
-            Score <strong className="font-medium text-[var(--ink)]">{build.score.toFixed(3)}</strong>
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={handleCopyMarkdown} className="btn-secondary">
-            {copied ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Copiado' : 'Copiar Markdown'}</span>
-          </button>
-          <button type="button" onClick={handleDownloadJson} className="btn-secondary">
-            <Download className="h-3.5 w-3.5" />
-            <span>JSON</span>
-          </button>
-          <a
-            href="https://hppeng-wynn.github.io/builder/"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-secondary"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span>Wynnbuilder</span>
-          </a>
-        </div>
-      </div>
-
-      {/* Unified 4-Column Metric Ledger */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 border border-[var(--line)] rounded-[var(--r-lg)] bg-[var(--g-alt)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--line)]">
-        <div className="p-4">
-          <div className="text-[13px] font-medium text-[var(--muted)]">DPS efetivo</div>
-          <div className="mt-1 font-mono-num text-[28px] font-semibold leading-tight text-[var(--ink)]">
-            {Math.round(build.metrics.dps).toLocaleString('pt-BR')}
-          </div>
-          <div className="mt-2 flex justify-between font-mono-num text-[13px] text-[var(--muted)]">
-            <span>Spell {Math.round(build.metrics.spellDps).toLocaleString('pt-BR')}</span>
-            <span>Melee {Math.round(build.metrics.meleeDps).toLocaleString('pt-BR')}</span>
-          </div>
-        </div>
-
-        <div className="p-4">
-          <div className="text-[13px] font-medium text-[var(--muted)]">EHP</div>
-          <div className="mt-1 font-mono-num text-[28px] font-semibold leading-tight text-[var(--ink)]">
-            {Math.round(build.metrics.ehp).toLocaleString('pt-BR')}
-          </div>
-          <div className="mt-2 flex justify-between font-mono-num text-[13px] text-[var(--muted)]">
-            <span>HP {Math.round(build.metrics.hp).toLocaleString('pt-BR')}</span>
-            <span>
-              Def {build.metrics.defReductionPct.toFixed(0)}% · Agi {build.metrics.agiDodgePct.toFixed(0)}%
-            </span>
-          </div>
-        </div>
-
-        <div className="p-4">
-          <div className="text-[13px] font-medium text-[var(--muted)]">Mana líquida</div>
-          <div className="mt-1 font-mono-num text-[28px] font-semibold leading-tight text-[var(--ink)]">
-            {build.metrics.netManaPerSec >= 0 ? '+' : ''}
-            {build.metrics.netManaPerSec.toFixed(1)}/s
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono-num text-[13px] text-[var(--muted)]">
-            <span className="whitespace-nowrap">MR {build.metrics.manaRegen} · MS {build.metrics.manaSteal}</span>
-            <span className="whitespace-nowrap">Custo {build.metrics.spellCost}</span>
-          </div>
-        </div>
-
-        <div className="p-4">
-          <div className="text-[13px] font-medium text-[var(--muted)]">Utilidade</div>
-          <div className="mt-1 flex items-baseline gap-3 font-mono-num text-[22px] font-semibold leading-tight text-[var(--ink)]">
-            <span>
-              {build.metrics.xpBonus >= 0 ? '+' : ''}
-              {build.metrics.xpBonus}% XP
-            </span>
-            <span className="text-[var(--muted)]">/</span>
-            <span>
-              {build.metrics.walkSpeed >= 0 ? '+' : ''}
-              {build.metrics.walkSpeed}% WS
-            </span>
-          </div>
-          <div className="mt-2 flex justify-between font-mono-num text-[13px] text-[var(--muted)]">
-            <span>{ATTACK_SPEED_LABELS[build.metrics.effectiveAttackSpeed]}</span>
-            <span>Loot {build.metrics.lootBonus >= 0 ? '+' : ''}{build.metrics.lootBonus}%</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Unified 3x3 Equipment Ledger */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[16px] font-semibold text-[var(--ink)]">Equipamentos e powders</h2>
-          {build.activeSets.length > 0 && (
-            <div className="flex flex-wrap gap-3 text-[13px] text-[var(--ink-secondary)]">
-              {build.activeSets.map((s) => (
-                <span key={s.name} className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />
-                  Set {s.name} ({s.count} peças)
-                </span>
-              ))}
-            </div>
           )}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+const number = (val: number) => Math.round(val).toLocaleString('pt-BR');
+const signed = (val: number) => (val >= 0 ? '+' : '') + val.toLocaleString('pt-BR');
+const baseLabels: Record<string, string> = {
+  hp: 'Vida',
+  nDmg: 'Dano neutro',
+  eDmg: 'Dano de terra',
+  tDmg: 'Dano de raio',
+  wDmg: 'Dano de água',
+  fDmg: 'Dano de fogo',
+  aDmg: 'Dano de ar',
+  eDef: 'Defesa de terra',
+  tDef: 'Defesa de raio',
+  wDef: 'Defesa de água',
+  fDef: 'Defesa de fogo',
+  aDef: 'Defesa de ar',
+};
+
+export function BuildDetails({ build, config, draft, onToggleLock }: BuildDetailsProps) {
+  const [inspect, setInspect] = useState<EquipSlot | null>(null);
+  const m = build.metrics;
+  const c = config.constraints;
+  const missed = [
+    !build.sp.feasible && `faltam ${build.sp.deficit} SP`,
+    m.ehp < c.minEhp && `EHP abaixo de ${number(c.minEhp)}`,
+    m.netManaPerSec < c.minManaRegen && `mana abaixo de ${c.minManaRegen}/s`,
+    m.walkSpeed < c.minWalkSpeed && `velocidade abaixo de ${c.minWalkSpeed}%`,
+    m.xpBonus < c.minXpBonus && `XP abaixo de ${c.minXpBonus}%`,
+  ].filter(Boolean);
+  const powderText = (slot: EquipSlot) => {
+    const powders =
+      slot === 'weapon'
+        ? build.powders.weapon
+        : slot === 'helmet' || slot === 'chestplate' || slot === 'leggings' || slot === 'boots'
+          ? build.powders.armour[slot]
+          : undefined;
+    if (!powders?.length) return '—';
+    const codes = powders.map((powder) => formatPowdersShort([powder]));
+    return new Set(codes).size === 1 && codes.length > 1 ? `${codes.length}× ${codes[0]}` : codes.join(' ');
+  };
+  const item = inspect && build.slots[inspect];
+
+  return (
+    <div className="build">
+      {!build.constraintsMet && (
+        <p className="notice" role="status">
+          Build parcial · {missed.join(', ') || 'vida abaixo do mínimo'}
+        </p>
+      )}
+      <div className="stats">
+        <div>
+          <h3>
+            <Swords />
+            DPS efetivo
+          </h3>
+          <strong>{number(m.dps)}</strong>
+          <p>
+            Spell {number(m.spellDps)} · Melee {number(m.meleeDps)}
+          </p>
         </div>
+        <div>
+          <h3>
+            <Shield />
+            Vida efetiva
+          </h3>
+          <strong>
+            {number(m.ehp)} <small>EHP</small>
+          </strong>
+          <p>
+            HP {number(m.hp)} · Def {number(m.defReductionPct)}% · Agi {number(m.agiDodgePct)}%
+          </p>
+        </div>
+        <div>
+          <h3>
+            <Droplet />
+            Mana líquida
+          </h3>
+          <strong>
+            {signed(Number(m.netManaPerSec.toFixed(1)))} <small>/s</small>
+          </strong>
+          <p>
+            MR {m.manaRegen} · MS {m.manaSteal} · Custo {m.spellCost}
+          </p>
+        </div>
+        <div>
+          <h3>
+            <Footprints />
+            Velocidade
+          </h3>
+          <strong>{signed(m.walkSpeed)}%</strong>
+          <p>
+            XP {signed(m.xpBonus)}% · Loot {signed(m.lootBonus)}%
+          </p>
+        </div>
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[var(--line)] border border-[var(--line)] rounded-[var(--r-lg)] overflow-hidden">
+      <section>
+        <div className="section-heading">
+          <h2>Equipamentos</h2>
+          <span>
+            <Lock size={13} />
+            {Object.keys(draft.lockedItems).length} / 9 travados
+          </span>
+        </div>
+        {build.activeSets.length > 0 && (
+          <p className="sets">
+            {build.activeSets.map((s) => `Set ${s.name} (${s.count} peças)`).join(' · ')}
+          </p>
+        )}
+        <div className="equipment">
           {EQUIP_SLOTS.map((slot) => {
-            const item = build.slots[slot];
-            const isLocked = config.lockedItems[slot] === item.id;
-            const powderStr =
-              slot === 'weapon'
-                ? formatPowdersShort(build.powders.weapon)
-                : slot === 'helmet' || slot === 'chestplate' || slot === 'leggings' || slot === 'boots'
-                  ? formatPowdersShort(build.powders.armour[slot])
-                  : '—';
-            const topIds = summarizeTopIds(item, config.rollMode);
-
+            const gear = build.slots[slot];
+            const locked = draft.lockedItems[slot] === gear.id;
+            const powders = powderText(slot);
+            const ids = summarizeTopIds(gear, config.rollMode);
             return (
-              <div key={slot} className="gear-tile flex flex-col justify-between p-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
-                        <span className={`inline-block h-2 w-2 rounded-full tier-dot-${item.tier}`} />
-                        <span>{SLOT_LABELS[slot]}</span>
-                        <span className="font-mono-num">Lv. {item.level}</span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[15px] font-semibold text-[var(--ink)]">
-                        {item.name}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onToggleLock(slot, item.id)}
-                      title={isLocked ? 'Destravar este item' : 'Travar este item para a próxima busca'}
-                      className={`shrink-0 h-8 w-8 inline-flex items-center justify-center rounded-[var(--r-sm)] border cursor-pointer transition ${
-                        isLocked
-                          ? 'border-[var(--action)] bg-[var(--action-tint)] text-[var(--action)]'
-                          : 'border-[var(--line)] bg-transparent text-[var(--muted)] hover:border-[var(--line-strong)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {isLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-
-                  {topIds.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 font-mono-num text-[13px] text-[var(--ink-secondary)]">
-                      {topIds.map((txt) => (
-                        <span key={txt}>{txt}</span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-3 flex items-center justify-between border-t border-[var(--line)] pt-2.5 font-mono-num text-[13px] text-[var(--muted)]">
-                  <span>
-                    Powders <strong className="font-medium text-[var(--ink)]">{powderStr}</strong>
-                  </span>
-                  {item.reqs && (
-                    <span>
-                      {item.reqs
-                        .map((r, i) => (r > 0 ? `${SKILL_NAMES[i][0]}${r}` : null))
-                        .filter(Boolean)
-                        .join(' ')}
+              <div key={slot} className={`gear-tile ${gear.tier}`} data-locked={locked}>
+                <button
+                  className="piece"
+                  onClick={() => setInspect(slot)}
+                  aria-label={`Inspecionar ${gear.name}, ${gear.tier}`}
+                >
+                  <span className="gear-head">
+                    <span className="slot">
+                      <Sprite name={slot === 'weapon' ? config.wynnClass : slot} />
                     </span>
-                  )}
-                </div>
+                    <span>
+                      <small>
+                        {SLOT_LABELS[slot]} · Nv. {gear.level}
+                      </small>
+                      <strong>{gear.name}</strong>
+                    </span>
+                  </span>
+                  <span className="bonuses">
+                    {ids.map((id) => (
+                      <span key={id}>{id}</span>
+                    ))}
+                    {powders !== '—' && (
+                      <span className="powders" title="Powders por elemento e tier">
+                        {powders}
+                      </span>
+                    )}
+                    {!ids.length && powders === '—' && (
+                      <span>
+                        {gear.reqs
+                          ?.map((v, i) => (v > 0 ? SKILL_NAMES[i] + ' ' + v : ''))
+                          .filter(Boolean)
+                          .join(' · ') || 'Ver atributos'}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                <button
+                  className="lock"
+                  aria-pressed={locked}
+                  onClick={() => onToggleLock(slot, gear.id)}
+                  aria-label={`${locked ? 'Destravar' : 'Travar'} ${SLOT_LABELS[slot]}`}
+                  title={locked ? 'Destravar item' : 'Manter na próxima busca'}
+                >
+                  {locked ? <Lock size={16} /> : <Unlock size={16} />}
+                </button>
               </div>
             );
           })}
         </div>
       </section>
+      {item && inspect && (
+        <Modal label={item.name} onClose={() => setInspect(null)}>
+          <div className={item.tier}>
+            <div className="gear-head">
+              <span className="slot">
+                <Sprite name={inspect === 'weapon' ? config.wynnClass : inspect} />
+              </span>
+              <span>
+                <small>
+                  {SLOT_LABELS[inspect]} · Nv. {item.level} · {item.tier}
+                </small>
+                <strong>{item.name}</strong>
+              </span>
+            </div>
+            <dl>
+              {item.reqs?.map(
+                (value, i) =>
+                  value > 0 && (
+                    <div key={i}>
+                      <dt>{SKILL_FULL_NAMES[i]} mín.</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ),
+              )}
+              {item.attackSpeed && (
+                <div>
+                  <dt>Velocidade de ataque efetiva</dt>
+                  <dd>{ATTACK_SPEED_LABELS[m.effectiveAttackSpeed]}</dd>
+                </div>
+              )}
+              {item.powderSlots > 0 && (
+                <div>
+                  <dt>Powders · {item.powderSlots} slots</dt>
+                  <dd>{powderText(inspect)}</dd>
+                </div>
+              )}
+              {Object.entries(item.base ?? {}).map(([key, v]) => (
+                <div key={key}>
+                  <dt>{baseLabels[key] ?? key}</dt>
+                  <dd>{Array.isArray(v) ? v.join(' – ') : v}</dd>
+                </div>
+              ))}
+              {Object.entries(item.ids).map(([key, v]) => (
+                <div key={key}>
+                  <dt>{key.replace(/([A-Z])/g, ' $1')}</dt>
+                  <dd>{signed(resolveIdValue(v, config.rollMode))}</dd>
+                </div>
+              ))}
+            </dl>
+            <button className="btn-secondary w-full" onClick={() => onToggleLock(inspect, item.id)}>
+              {draft.lockedItems[inspect] === item.id ? 'Destravar item' : 'Travar para a próxima busca'}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {/* Skill Points Ledger */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[16px] font-semibold text-[var(--ink)]">Skill points</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--ink)]">Pontos de habilidade</h2>
           <span className="font-mono-num text-[13px] text-[var(--muted)]">
-            Atribuídos <strong className="font-medium text-[var(--ink)]">{build.sp.totalAssigned}</strong> / {build.sp.budget}
+            Atribuídos <strong className="font-medium text-[var(--ink)]">{build.sp.totalAssigned}</strong> /{' '}
+            {build.sp.budget}
           </span>
         </div>
 
@@ -300,19 +390,14 @@ export function BuildDetails({ build, config, onToggleLock }: BuildDetailsProps)
                   <span className="text-[13px] font-medium text-[var(--muted)]" title={SKILL_FULL_NAMES[i]}>
                     {abbr}
                   </span>
-                  <span className="font-mono-num text-[18px] font-semibold text-[var(--ink)]">
-                    {total}
-                  </span>
+                  <span className="font-mono-num text-[18px] font-semibold text-[var(--ink)]">{total}</span>
                 </div>
                 <div className="mt-2 h-[3px] w-full bg-[var(--line)]">
-                  <div
-                    className="h-full bg-[var(--action)]"
-                    style={{ width: `${pct}%` }}
-                  />
+                  <div className="h-full bg-[var(--action)]" style={{ width: `${pct}%` }} />
                 </div>
                 <div className="mt-2 flex justify-between font-mono-num text-[13px] text-[var(--muted)]">
-                  <span>+{assigned}</span>
-                  <span>{bonus >= 0 ? `+${bonus}` : bonus}</span>
+                  <span title="Atribuídos">{assigned} SP</span>
+                  <span title="Bônus dos itens">{bonus >= 0 ? `+${bonus}` : bonus}</span>
                 </div>
               </div>
             );

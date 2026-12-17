@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { EvaluatedBuild } from '../engine/types';
 
 type AxisMetric = 'dps' | 'ehp' | 'sustainScore' | 'xpBonus' | 'walkSpeed';
@@ -22,7 +22,14 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
   const [yAxis, setYAxis] = useState<AxisMetric>('dps');
   const [hovered, setHovered] = useState<EvaluatedBuild | null>(null);
 
-  const width = 640;
+  const [compact, setCompact] = useState(() => innerWidth < 650);
+  useEffect(() => {
+    const mq = matchMedia('(max-width:649px)');
+    const update = () => setCompact(mq.matches);
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+  const width = compact ? 340 : 640;
   const height = 270;
   const padL = 66;
   const padR = 20;
@@ -67,14 +74,16 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
       }
     }
     env.reverse();
-    const path = env.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)}`).join(' ');
+    const path = env
+      .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.cx.toFixed(1)} ${p.cy.toFixed(1)}`)
+      .join(' ');
 
     return { points: pts, xMin: x0, xMax: x1, yMin: y0, yMax: y1, frontierPath: path };
-  }, [builds, xAxis, yAxis]);
+  }, [builds, xAxis, yAxis, width]);
 
   const fmtAxis = (v: number) => {
     if (Math.abs(v) >= 1000) return `${(v / 1000).toFixed(1)}k`;
-    return Math.round(v).toString();
+    return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
   };
 
   return (
@@ -83,11 +92,11 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
         <div>
           <h2 className="text-[16px] font-semibold text-[var(--ink)]">Fronteira de Pareto</h2>
           <p className="text-[13px] text-[var(--muted)]">
-            Clique em um ponto para inspecionar a build correspondente.
+            Selecione um ponto ou uma linha para trocar de build.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 text-[13px]">
+        <div className="axes flex items-center gap-3 text-[13px]">
           <label className="flex items-center gap-1.5 text-[var(--muted)]">
             <span>Eixo X</span>
             <select
@@ -123,7 +132,7 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="h-auto w-full select-none overflow-visible"
-          role="img"
+          role="group"
           aria-label={`Gráfico de Pareto: ${AXIS_LABELS[yAxis]} vs ${AXIS_LABELS[xAxis]}`}
         >
           {[0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -131,20 +140,14 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
             const val = yMax - t * (yMax - yMin);
             return (
               <g key={`gy-${t}`}>
-                <line
-                  x1={padL}
-                  y1={y}
-                  x2={width - padR}
-                  y2={y}
-                  stroke="var(--line)"
-                />
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="var(--line)" />
                 <text
                   x={padL - 10}
                   y={y + 4}
                   textAnchor="end"
                   fill="var(--muted)"
                   fontSize={11}
-                  fontFamily="IBM Plex Mono, monospace"
+                  fontFamily="inherit"
                 >
                   {fmtAxis(val)}
                 </text>
@@ -157,20 +160,14 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
             const val = xMin + t * (xMax - xMin);
             return (
               <g key={`gx-${t}`}>
-                <line
-                  x1={x}
-                  y1={padT}
-                  x2={x}
-                  y2={height - padB}
-                  stroke="var(--line)"
-                />
+                <line x1={x} y1={padT} x2={x} y2={height - padB} stroke="var(--line)" />
                 <text
                   x={x}
                   y={height - padB + 16}
                   textAnchor="middle"
                   fill="var(--muted)"
                   fontSize={11}
-                  fontFamily="IBM Plex Mono, monospace"
+                  fontFamily="inherit"
                 >
                   {fmtAxis(val)}
                 </text>
@@ -219,13 +216,28 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
                 key={p.build.id}
                 cx={p.cx}
                 cy={p.cy}
-                r={isSelected ? 7 : isHovered ? 6 : 4.5}
+                r={isSelected ? 7 : isHovered || compact ? 6 : 4.5}
                 fill={isSelected ? 'var(--action)' : 'var(--ink)'}
                 fillOpacity={isSelected ? 1 : p.build.constraintsMet ? 0.75 : 0.35}
                 stroke={isSelected ? 'var(--ink)' : 'var(--g-alt)'}
                 strokeWidth={isSelected ? 2 : 1.5}
-                className="cursor-pointer transition-all"
-                onClick={() => onSelect(p.build)}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={`${p.build.slots.weapon.name}, ${Math.round(p.build.metrics.dps)} DPS e ${Math.round(p.build.metrics.ehp)} EHP`}
+                aria-pressed={isSelected}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelect(p.build);
+                  }
+                }}
+                onFocus={() => setHovered(p.build)}
+                onBlur={() => setHovered(null)}
+                onClick={() => {
+                  onSelect(p.build);
+                  setHovered(null);
+                }}
                 onMouseEnter={() => setHovered(p.build)}
                 onMouseLeave={() => setHovered(null)}
               />
@@ -240,7 +252,9 @@ export function ParetoScatter({ builds, selectedId, onSelect }: ParetoScatterPro
               <span>DPS {Math.round(hovered.metrics.dps).toLocaleString('pt-BR')}</span>
               <span>EHP {Math.round(hovered.metrics.ehp).toLocaleString('pt-BR')}</span>
               <span>Mana {hovered.metrics.netManaPerSec.toFixed(1)}/s</span>
-              <span>XP {hovered.metrics.xpBonus}% · WS {hovered.metrics.walkSpeed}%</span>
+              <span>
+                XP {hovered.metrics.xpBonus}% · WS {hovered.metrics.walkSpeed}%
+              </span>
             </div>
           </div>
         )}

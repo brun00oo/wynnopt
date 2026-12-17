@@ -1,3 +1,4 @@
+import { Modal } from './Modal';
 import { useEffect, useMemo, useState } from 'react';
 import { getAbilityPointBudget } from '../engine/abilityTree';
 import type { AbilityNode, AbilityTreeSolution } from '../engine/types';
@@ -23,6 +24,11 @@ function cleanNodeDesc(desc: string): string {
 }
 
 export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
+  const [inspectOpen, setInspectOpen] = useState(false);
+  const inspect = (id: number) => {
+    setInspectedId(id);
+    if (matchMedia('(max-width:1199px)').matches) setInspectOpen(true);
+  };
   const [simLevel, setSimLevel] = useState<number>(solution.level);
   const [inspectedId, setInspectedId] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<'timeline' | 'graph'>('timeline');
@@ -33,10 +39,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
     setInspectedId(null);
   }, [solution.level, solution.wynnClass, solution.selectedNodeIds]);
 
-  const byId = useMemo(
-    () => new Map<number, AbilityNode>(nodes.map((n) => [n.id, n])),
-    [nodes]
-  );
+  const byId = useMemo(() => new Map<number, AbilityNode>(nodes.map((n) => [n.id, n])), [nodes]);
 
   // Active nodes at the simulated level (monotonic prefix of unlockOrder)
   const { activeAtSimLevel, stepByNodeId, newestStep } = useMemo(() => {
@@ -54,10 +57,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
     return { activeAtSimLevel: active, stepByNodeId: byNode, newestStep: latest };
   }, [solution.unlockOrder, simLevel]);
 
-  const fullTargetSet = useMemo(
-    () => new Set<number>(solution.selectedNodeIds),
-    [solution.selectedNodeIds]
-  );
+  const fullTargetSet = useMemo(() => new Set<number>(solution.selectedNodeIds), [solution.selectedNodeIds]);
 
   const simApSpent = useMemo(() => {
     let sum = 0;
@@ -149,29 +149,43 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
 
   const inspectedNode =
     inspectedId !== null
-      ? byId.get(inspectedId) ?? null
+      ? (byId.get(inspectedId) ?? null)
       : newestStep
-        ? byId.get(newestStep.nodeId) ?? null
-        : nodes[0] ?? null;
+        ? (byId.get(newestStep.nodeId) ?? null)
+        : (nodes[0] ?? null);
 
   const inspectedStep = inspectedNode ? stepByNodeId.get(inspectedNode.id) : undefined;
 
+  const inspector = (
+    <NodeInspector
+      node={inspectedNode}
+      step={inspectedStep}
+      activeNow={inspectedNode ? activeAtSimLevel.has(inspectedNode.id) : false}
+      byId={byId}
+    />
+  );
   return (
     <section className="space-y-5">
+      {inspectOpen && (
+        <Modal label="Detalhes da habilidade" onClose={() => setInspectOpen(false)}>
+          {inspector}
+        </Modal>
+      )}
       {/* Header + View Switcher */}
       <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--line)] pb-4">
         <div>
           <h2 className="text-[18px] font-semibold text-[var(--ink)]">
-            Ability tree otimizada · Progressão Lv. 1 → Lv. {solution.level}
+            Progressão até o nível {solution.level}
           </h2>
           <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-            Ordem exata de qual nó desbloquear em cada nível sem precisar resetar a árvore (respeitando AP, pré-requisitos, blockers e arquétipo).
+            Selecione uma habilidade para ver o custo e os pré-requisitos.
           </p>
         </div>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
+            aria-pressed={viewMode === 'timeline'}
             onClick={() => setViewMode('timeline')}
             className={`h-8 px-3 rounded-[var(--r-sm)] border text-[13px] font-medium cursor-pointer transition ${
               viewMode === 'timeline'
@@ -179,10 +193,11 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                 : 'border-[var(--line)] bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            Ordem por nível ({solution.unlockOrder.length})
+            Por nível ({solution.unlockOrder.length})
           </button>
           <button
             type="button"
+            aria-pressed={viewMode === 'graph'}
             onClick={() => setViewMode('graph')}
             className={`h-8 px-3 rounded-[var(--r-sm)] border text-[13px] font-medium cursor-pointer transition ${
               viewMode === 'graph'
@@ -190,7 +205,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                 : 'border-[var(--line)] bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
-            Grafo interativo (9 colunas)
+            Ver árvore
           </button>
         </div>
       </div>
@@ -198,7 +213,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
       {/* Tree Telemetry Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 border border-[var(--line)] rounded-[var(--r-lg)] bg-[var(--g-alt)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--line)]">
         <div className="p-3.5">
-          <div className="text-[13px] text-[var(--muted)]">Ability points (Lv. {simLevel})</div>
+          <div className="text-[13px] text-[var(--muted)]">Pontos no nível {simLevel}</div>
           <div className="mt-0.5 font-mono-num text-[22px] font-semibold text-[var(--ink)]">
             {simApSpent} / {simApBudget}
           </div>
@@ -212,7 +227,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
           <div className="mt-0.5 text-[16px] font-semibold text-[var(--ink)]">
             {solution.dominantArchetype}
           </div>
-          <div className="font-mono-num text-[13px] text-[var(--muted)] truncate">
+          <div className="font-mono-num text-[13px] text-[var(--muted)] break-words">
             {Object.entries(solution.archetypeCounts)
               .sort((a, b) => b[1] - a[1])
               .map(([a, c]) => `${a} ${c}`)
@@ -223,10 +238,12 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
         <div className="p-3.5">
           <div className="text-[13px] text-[var(--muted)]">Impacto no dano</div>
           <div className="mt-0.5 font-mono-num text-[16px] font-semibold text-[var(--ink)]">
-            {formatSignedPct(solution.modifiers.spellMultBonus)} Spell · {formatSignedPct(solution.modifiers.meleeMultBonus)} Melee
+            {formatSignedPct(solution.modifiers.spellMultBonus)} Spell ·{' '}
+            {formatSignedPct(solution.modifiers.meleeMultBonus)} Melee
           </div>
           <div className="font-mono-num text-[13px] text-[var(--muted)]">
-            Custo {solution.modifiers.spellCostDelta <= 0 ? '' : '+'}{solution.modifiers.spellCostDelta.toFixed(1)}m
+            Custo {solution.modifiers.spellCostDelta <= 0 ? '' : '+'}
+            {solution.modifiers.spellCostDelta.toFixed(1)}m
           </div>
         </div>
 
@@ -245,13 +262,11 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
       <div className="rounded-[var(--r-lg)] border border-[var(--line)] bg-[var(--g-alt)] p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
           <label htmlFor="atree-sim-level" className="font-medium text-[var(--ink)]">
-            Simular progresso por nível (arraste para ver quais nós já estarão ativos)
+            Simular nível
           </label>
           <span className="font-mono-num text-[var(--ink)]">
             Nível <strong>{simLevel}</strong> · {simApSpent}/{simApBudget} AP
-            {newestStep && (
-              <span className="text-[var(--muted)]"> · Último nó: {newestStep.nodeName}</span>
-            )}
+            {newestStep && <span className="text-[var(--muted)]"> · Último nó: {newestStep.nodeName}</span>}
           </span>
         </div>
         <input
@@ -260,18 +275,23 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
           min={1}
           max={solution.level}
           value={simLevel}
-          onChange={(e) => setSimLevel(Number(e.target.value))}
+          onChange={(e) => {
+            setSimLevel(Number(e.target.value));
+            setInspectedId(null);
+          }}
           className="w-full cursor-pointer"
         />
         <div className="flex justify-between font-mono-num text-[13px] text-[var(--muted)]">
           <span>Lv. 1 (1 AP)</span>
           <span>Lv. {Math.max(1, Math.round(solution.level / 2))}</span>
-          <span>Lv. {solution.level} ({solution.apBudget} AP)</span>
+          <span>
+            Lv. {solution.level} ({solution.apBudget} AP)
+          </span>
         </div>
       </div>
 
       {viewMode === 'timeline' ? (
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-4 items-start">
+        <div className="tree-layout">
           {/* Exact Level-by-Level Table */}
           <div
             tabIndex={0}
@@ -279,7 +299,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
             aria-labelledby="atree-timeline-caption"
             className="table-wrapper !max-h-[560px]"
           >
-            <table className="pareto-table">
+            <table className="pareto-table timeline">
               <caption id="atree-timeline-caption" className="sr-only">
                 Ordem exata de desbloqueio da Ability Tree por nível
               </caption>
@@ -301,10 +321,10 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                       key={step.nodeId}
                       data-active={isInspected}
                       onClick={() => {
-                        setInspectedId(step.nodeId);
+                        inspect(step.nodeId);
                         setSimLevel(step.unlockLevel);
                       }}
-                      style={{ opacity: isUnlockedAtSim ? 1 : 0.45 }}
+                      style={{ opacity: isUnlockedAtSim ? 1 : 0.72 }}
                     >
                       <td data-label="Nível" className="font-mono-num font-semibold text-[var(--ink)]">
                         Lv. {step.unlockLevel}
@@ -317,11 +337,11 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                               backgroundColor: isUnlockedAtSim ? 'var(--action)' : 'var(--muted)',
                             }}
                           />
-                          <span>{step.nodeName}</span>
+                          <button className="text-left" aria-pressed={isInspected}>
+                            {step.nodeName}
+                          </button>
                           {step.savedApFromPrev && (
-                            <span className="text-[12px] text-[var(--muted)]">
-                              (guarda 1 AP)
-                            </span>
+                            <span className="text-[12px] text-[var(--muted)]">(guarda 1 AP)</span>
                           )}
                         </span>
                       </td>
@@ -342,21 +362,16 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
           </div>
 
           {/* Node Inspector */}
-          <NodeInspector
-            node={inspectedNode}
-            step={inspectedStep}
-            activeNow={inspectedNode ? activeAtSimLevel.has(inspectedNode.id) : false}
-            byId={byId}
-          />
+          {inspector}
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-4 items-start">
+        <div className="tree-layout">
           {/* Official 9-Column Interactive Graph */}
           <div className="max-h-[560px] overflow-auto rounded-[var(--r-lg)] border border-[var(--line)] bg-[var(--g-alt)] p-3">
             <svg
               viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              className="w-full h-auto select-none"
-              role="img"
+              className="w-full min-w-[420px] h-auto select-none"
+              role="group"
               aria-label={`Grafo da Ability Tree para ${solution.wynnClass} nível ${simLevel}`}
             >
               {/* Archetype Column Headers */}
@@ -420,19 +435,40 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
               {layoutNodes.map(({ node, cx, cy, activeNow, inFinalTree, stepInfo }) => {
                 const isInspected = inspectedNode?.id === node.id;
                 const isKeystone = node.cost >= 2 || node.id === 0;
-                const r = isKeystone ? 12 : 9;
+                const r = isKeystone ? 16 : 13;
                 return (
                   <g
                     key={node.id}
                     className="cursor-pointer"
-                    onClick={() => setInspectedId(node.id)}
-                    onMouseEnter={() => setInspectedId(node.id)}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={node.name}
+                    aria-pressed={isInspected}
+                    onClick={() => inspect(node.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        inspect(node.id);
+                      }
+                    }}
+                    onMouseEnter={() => {
+                      if (matchMedia('(min-width:1200px)').matches) setInspectedId(node.id);
+                    }}
                   >
+                    <circle cx={cx} cy={cy} r={20} fill="transparent" />
                     {isKeystone ? (
                       <polygon
                         points={`${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`}
-                        fill={activeNow ? 'var(--action)' : inFinalTree ? 'var(--action-tint)' : 'var(--g-elev)'}
-                        stroke={isInspected ? 'var(--ink)' : activeNow || inFinalTree ? 'var(--action)' : 'var(--line-strong)'}
+                        fill={
+                          activeNow ? 'var(--action)' : inFinalTree ? 'var(--action-tint)' : 'var(--g-elev)'
+                        }
+                        stroke={
+                          isInspected
+                            ? 'var(--ink)'
+                            : activeNow || inFinalTree
+                              ? 'var(--action)'
+                              : 'var(--line-strong)'
+                        }
                         strokeWidth={isInspected ? 2.2 : 1.4}
                       />
                     ) : (
@@ -440,8 +476,16 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                         cx={cx}
                         cy={cy}
                         r={r}
-                        fill={activeNow ? 'var(--action)' : inFinalTree ? 'var(--action-tint)' : 'var(--g-elev)'}
-                        stroke={isInspected ? 'var(--ink)' : activeNow || inFinalTree ? 'var(--action)' : 'var(--line-strong)'}
+                        fill={
+                          activeNow ? 'var(--action)' : inFinalTree ? 'var(--action-tint)' : 'var(--g-elev)'
+                        }
+                        stroke={
+                          isInspected
+                            ? 'var(--ink)'
+                            : activeNow || inFinalTree
+                              ? 'var(--action)'
+                              : 'var(--line-strong)'
+                        }
                         strokeWidth={isInspected ? 2.2 : 1.4}
                       />
                     )}
@@ -451,9 +495,9 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
                         y={cy + 3.5}
                         textAnchor="middle"
                         fill={activeNow ? 'var(--action-ink)' : 'var(--ink)'}
-                        fontSize={8.5}
+                        fontSize={11}
                         fontWeight={700}
-                        fontFamily="IBM Plex Mono, monospace"
+                        fontFamily="inherit"
                         pointerEvents="none"
                       >
                         {stepInfo.unlockLevel}
@@ -465,12 +509,7 @@ export function AbilityTreePanel({ nodes, solution }: AbilityTreePanelProps) {
             </svg>
           </div>
 
-          <NodeInspector
-            node={inspectedNode}
-            step={inspectedStep}
-            activeNow={inspectedNode ? activeAtSimLevel.has(inspectedNode.id) : false}
-            byId={byId}
-          />
+          {inspector}
         </div>
       )}
     </section>
@@ -502,14 +541,10 @@ function NodeInspector({
                   }}
                 />
                 <span>
-                  {step
-                    ? `Pegar no Nível ${step.unlockLevel} (passo #${step.step})`
-                    : 'Fora da árvore ótima'}
+                  {step ? `Pegar no Nível ${step.unlockLevel} (passo #${step.step})` : 'Fora da árvore ótima'}
                 </span>
               </div>
-              <h3 className="mt-1 text-[16px] font-semibold text-[var(--ink)]">
-                {node.name}
-              </h3>
+              <h3 className="mt-1 text-[16px] font-semibold text-[var(--ink)]">{node.name}</h3>
             </div>
             <span className="font-mono-num text-[13px] font-semibold text-[var(--ink)] border border-[var(--line-strong)] rounded-[var(--r-sm)] px-2 py-0.5 shrink-0">
               {node.cost} AP
@@ -525,9 +560,7 @@ function NodeInspector({
                 </span>
               ) : null}
               {node.minLevel ? (
-                <span className="font-mono-num text-[var(--muted)]">
-                  · Lv. mín. {node.minLevel}
-                </span>
+                <span className="font-mono-num text-[var(--muted)]">· Lv. mín. {node.minLevel}</span>
               ) : null}
             </div>
           )}
@@ -538,15 +571,13 @@ function NodeInspector({
 
           {node.parents.length > 0 && (
             <div className="text-[13px] text-[var(--muted)] border-t border-[var(--line)] pt-2">
-              Vem de:{' '}
-              {node.parents.map((pid) => byId.get(pid)?.name || `#${pid}`).join(' ou ')}
+              Vem de: {node.parents.map((pid) => byId.get(pid)?.name || `#${pid}`).join(' ou ')}
             </div>
           )}
 
           {node.blockers.length > 0 && (
             <div className="text-[13px] text-[var(--muted)] border-t border-[var(--line)] pt-2">
-              Incompatível com:{' '}
-              {node.blockers.map((bid) => byId.get(bid)?.name || `#${bid}`).join(', ')}
+              Incompatível com: {node.blockers.map((bid) => byId.get(bid)?.name || `#${bid}`).join(', ')}
             </div>
           )}
         </>
